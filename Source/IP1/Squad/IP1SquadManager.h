@@ -75,4 +75,7 @@ private:
 	
 	// Find the next available squad name.
 	EIP1SquadName FindNextAvailableSquadName(EIP1Team Team) const;
+	
+	// Role Manager Getter
+	UIP1RoleManager* GetRoleManager() const;
 };

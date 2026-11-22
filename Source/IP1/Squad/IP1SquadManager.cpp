@@ -59,13 +59,27 @@ bool UIP1SquadManager::CreateSquad(AIP1PlayerState* CreatingPlayer)
 	CreatingPlayer->SetSquadId(NewSquad.SquadId);
 	
 	// Set Creating Player to Squad Leader Role
-	CreatingPlayer->SetSelectedRole(EIP1Role::SquadLeader);
+	UIP1RoleManager* RoleManager = GetRoleManager();
 	
-	// Publish updated squad list.
+	if (!IsValid(RoleManager))
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("SquadManager: RoleManager unavailable during squad creation"));
+		
+		return false; // Adapt to your CreateSquad return type
+	}
+	
+	if (!RoleManager->AssignPlayerToRole(CreatingPlayer,EIP1Role::SquadLeader))
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("SquadManager: Failed to assign SquadLeader to %s"),
+			*GetNameSafe(CreatingPlayer));
+		
+		return false; // Roll back the newly created first
+	}
+	
 	RefreshSquadSummaries();
 	
-	
-
 	UE_LOG(LogTemp, Log,
 		TEXT("Created Squad | ID=%d | Name=%d | Team=%d"),
 		NewSquad.SquadId,
@@ -420,5 +434,15 @@ EIP1SquadName UIP1SquadManager::FindNextAvailableSquadName(EIP1Team Team) const
 	
 	// All avaialable names are already assigned.
 	return EIP1SquadName::None;
+}
+
+UIP1RoleManager* UIP1SquadManager::GetRoleManager() const
+{
+	if (!IsValid(OwningGameState))
+	{
+		return nullptr;
+	}
+	
+	return OwningGameState->GetRoleManager();
 }
 
