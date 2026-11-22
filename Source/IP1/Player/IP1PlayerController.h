@@ -40,6 +40,7 @@ protected:
 	UInputMappingContext* InputMappingContext;
 
 public:
+	
 	// Called by the server to display team selection.
 	UFUNCTION(Client, Reliable)
 	void Client_ShowTeamSelection();
@@ -60,16 +61,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Team Selection")
 	void SelectAxis();
 	
-	// Combat role
-	UFUNCTION(BlueprintCallable, Category = "Player|Role")
-	void RequestRoleSelection(EIP1PlayerRole RequestedRole);
-
-	UFUNCTION(Server, Reliable)
-	void ServerRequestRoleSelection(EIP1PlayerRole RequestedRole);
-
-	UFUNCTION(Client, Reliable)
-	void ClientRoleSelectionRejected();
-	
 	// Squad
 	UFUNCTION(BlueprintCallable, Category = "Squad")
 	void RequestJoinSquad(int32 SquadID);
@@ -82,6 +73,16 @@ public:
 	
 	UFUNCTION(Server, Reliable)
 	void ServerRequestCreateSquad();
+	
+	// Combat role
+	UFUNCTION(BlueprintCallable, Category = "Player|Role")
+	void RequestRoleSelection(EIP1Role RequestedRole);
+
+	UFUNCTION(Server, Reliable)
+	void ServerRequestRoleSelection(EIP1Role RequestedRole);
+
+	UFUNCTION(Client, Reliable)
+	void ClientRoleSelectionRejected();
 
 protected:
 

@@ -5,11 +5,13 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameState.h"
 #include "IP1MatchTypes.h"
+#include "IP1/Squad/IP1Role.h"
 #include "IP1/Squad/IP1SquadSummary.h"
 #include "IP1/Squad/IP1SquadData.h"
 #include "IP1GameState.generated.h"
 
 class UIP1SquadManager;
+class UIP1RoleManager;
 
 /**
  * 
@@ -57,7 +59,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Squads")
 	UIP1SquadManager* GetSquadManager() const;
-
+	
+	// Returns the authoritative RoleManager on the server.
+	UFUNCTION(BlueprintPure, Category = "Squads")
+	UIP1RoleManager* GetRoleManager() const;
+	
 	// Replicated snapshot of the authoritative squad roster.
 	UPROPERTY(ReplicatedUsing = OnRep_ReplicatedSquads, BlueprintReadOnly, Category = "Squads")
 	TArray<FIP1SquadData> ReplicatedSquads;
@@ -74,7 +80,16 @@ public:
 	
 	// Server publishes the latest squad summaries.
 	void PublishSquadSummaries(const TArray<FIP1SquadSummary>& NewSummaries);
+	
+	UPROPERTY(ReplicatedUsing = OnRep_SelectedRole, BlueprintReadOnly, Category = "Roles")
+	EIP1Role SelectedRole = EIP1Role::None;
 
+private: 
+	// Server-authoritative role manager.
+	UPROPERTY(Transient)
+	TObjectPtr<UIP1RoleManager> RoleManager = nullptr;
+	
+	
 protected:
 	UPROPERTY(ReplicatedUsing = OnRep_SquadSummaries)
 	TArray<FIP1SquadSummary> SquadSummaries;
@@ -87,6 +102,9 @@ protected:
 
 	UFUNCTION()
 	void OnRep_ReplicatedSquads();
+	
+	UFUNCTION()
+	void OnRep_SelectedRole();
 
 public:
 	void virtual GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

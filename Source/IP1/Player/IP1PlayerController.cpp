@@ -93,7 +93,7 @@ void AIP1PlayerController::SelectAxis()
 	Server_RequestTeamSelection(EIP1Team::Axis);
 }
 
-void AIP1PlayerController::RequestRoleSelection(EIP1PlayerRole RequestedRole)
+void AIP1PlayerController::RequestRoleSelection(EIP1Role RequestedRole)
 {
 	if (!IsLocalController())
 	{
@@ -103,8 +103,13 @@ void AIP1PlayerController::RequestRoleSelection(EIP1PlayerRole RequestedRole)
 	ServerRequestRoleSelection(RequestedRole);
 }
 
-void AIP1PlayerController::ServerRequestRoleSelection_Implementation(EIP1PlayerRole RequestedRole)
+void AIP1PlayerController::ServerRequestRoleSelection_Implementation(EIP1Role RequestedRole)
 {
+	if (RequestedRole == EIP1Role::None)
+	{
+		return;
+	}
+	
 	AIP1GameMode* GM = GetWorld()->GetAuthGameMode<AIP1GameMode>();
 
 	if (!GM)
@@ -112,12 +117,22 @@ void AIP1PlayerController::ServerRequestRoleSelection_Implementation(EIP1PlayerR
 		return;
 	}
 
+	UE_LOG(LogTemp, Log, TEXT("IP1Player Controller -> ServerRequestRoleSelection RPC: RequestedRole = %s"), 
+		*StaticEnum<EIP1Role>()->GetNameStringByValue(static_cast<int64>(RequestedRole)));
+	
 	GM->HandleRoleSelection(this, RequestedRole);
 }
 
 void AIP1PlayerController::ClientRoleSelectionRejected_Implementation()
 {
+	UE_LOG(LogTemp, Warning,
+		TEXT("PlayerController: Role selection rejected by server."));
+	
 	// Show an error in the selection UI.
+	
+	// Later, you can expand this function to notify WBP_RolePanel 
+	// so the UI can display a message such as "Role unavailable" 
+	// or "Role limit reached."
 }
 
 void AIP1PlayerController::RequestJoinSquad(int32 SquadID)

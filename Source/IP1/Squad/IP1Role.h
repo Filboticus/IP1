@@ -1,10 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IP1PlayerRoleTypes.generated.h"
+#include "IP1Role.generated.h"
 
 UENUM(BlueprintType)
-enum class EIP1PlayerRole : uint8
+enum class EIP1Role : uint8
 {
 	None				UMETA(DisplayName = "None"),
 	SquadLeader			UMETA(DisplayName = "Squad Leader"),

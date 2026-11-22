@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
 #include "IP1/GameModes/IP1TeamTypes.h"
-#include "IP1PlayerRoleTypes.h"
+#include "IP1/Squad/IP1Role.h"
 #include "IP1PlayerState.generated.h"
 
 /**
@@ -15,6 +15,7 @@
  */
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnTeamChanged, EIP1Team, NewTeam);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnSelectedRoleChanged, EIP1Role, NewRole);
 
 UCLASS()
 class IP1_API AIP1PlayerState : public APlayerState
@@ -38,15 +39,16 @@ public:
 	// Combat role
 public:
 	UFUNCTION(BlueprintPure, Category = "Player|Role")
-	EIP1PlayerRole GetSelectedRole() const { return SelectedRole; }
+	EIP1Role GetSelectedRole() const { return SelectedRole; }
 	
 	// Called only by authoritative server logic.
-	void SetSelectedRole(EIP1PlayerRole NewSelectedRole);
+	void SetSelectedRole(EIP1Role NewSelectedRole);
+	
+private:
+	UPROPERTY(ReplicatedUsing = OnRep_SelectedRole, BlueprintReadOnly, Category = "Player|Role",  meta = (AllowPrivateAccess = "true"))
+	EIP1Role SelectedRole = EIP1Role::None;
 	
 protected:
-	UPROPERTY(ReplicatedUsing = OnRep_SelectedRole, BlueprintReadOnly, Category = "Player|Role")
-	EIP1PlayerRole SelectedRole = EIP1PlayerRole::None;
-	
 	UFUNCTION()
 	void OnRep_SelectedRole();
 
@@ -87,6 +89,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Player|Team")
 	FIP1OnTeamChanged OnTeamChanged;
+	
+	UPROPERTY(BlueprintAssignable, Category = "Player|Roles")
+	FIP1OnSelectedRoleChanged OnSelectedRoleChanged;
 
 protected:
 	

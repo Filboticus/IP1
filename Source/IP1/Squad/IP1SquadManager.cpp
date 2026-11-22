@@ -3,6 +3,7 @@
 
 #include "IP1SquadManager.h"
 
+#include "IP1RoleManager.h"
 #include "IP1SquadData.h"
 #include "ToolWidgetsSlateTypes.h"
 #include "UObject/UnrealType.h"
@@ -57,8 +58,13 @@ bool UIP1SquadManager::CreateSquad(AIP1PlayerState* CreatingPlayer)
 	// Update player membership.
 	CreatingPlayer->SetSquadId(NewSquad.SquadId);
 	
+	// Set Creating Player to Squad Leader Role
+	CreatingPlayer->SetSelectedRole(EIP1Role::SquadLeader);
+	
 	// Publish updated squad list.
 	RefreshSquadSummaries();
+	
+	
 
 	UE_LOG(LogTemp, Log,
 		TEXT("Created Squad | ID=%d | Name=%d | Team=%d"),
@@ -154,16 +160,7 @@ bool UIP1SquadManager::AssignPlayerToSquad(AIP1PlayerState* PlayerState, int32 S
 	// Add to new squad.
 	TargetSquad.Members.Add(PlayerState);
 	PlayerState->SetSquadId(SquadId);
-
-	// First member becomes squad leader.
-	if (!IsValid(TargetSquad.SquadLeader))
-	{
-		TargetSquad.SquadLeader = PlayerState;
-	}
-
-	PlayerState->SetIsSquadLeader(
-		TargetSquad.SquadLeader == PlayerState);
-
+	
 	// Update replicated squad summaries.
 	RefreshSquadSummaries();
 
@@ -183,7 +180,7 @@ bool UIP1SquadManager::RemovePlayerFromSquad(AIP1PlayerState* PlayerState)
 	{
 		return false;
 	}
-
+	
 	RemovePlayerFromSquadInternal(PlayerState);
 
 	RefreshSquadSummaries();
@@ -204,120 +201,16 @@ bool UIP1SquadManager::GetSquadById(int32 SquadId, FIP1SquadData& OutSquad) cons
 	return true;
 }
 
-bool UIP1SquadManager::CanSelectRole(int32 SquadID, const EIP1PlayerRole RequestedRole, AIP1PlayerState* RequestingPlayer) const
+const FIP1SquadData* UIP1SquadManager::FindSquadById(int32 SquadId) const
 {
-	if (!IsValid(RequestingPlayer))
+	const int32 SquadIndex = FindSquadIndexById(SquadId);
+	
+	if (!Squads.IsValidIndex(SquadIndex))
 	{
-		return false;
+		return nullptr;
 	}
 	
-	const FIP1SquadData* Squad = Squads.FindByPredicate(
-		[SquadID](const FIP1SquadData& SquadData)
-			{
-				return SquadData.SquadId == SquadID;
-			}
-		);
-	
-	if (!Squad)
-	{
-		return false;
-	}
-	
-	// Verify the player actually belongs to this squad.
-	if (!Squad->Members.Contains(RequestingPlayer))
-	{
-		return false;
-	}
-	
-	const int32 RoleLimit = GetRoleLimit(RequestedRole);
-	
-	if (RoleLimit <= 0)
-	{
-		return false;
-	}
-	
-	const int32 CurrentCount = CountPlayerWithRole(SquadID, RequestingPlayer, RequestedRole);
-	
-	return CurrentCount < RoleLimit;
-	
-	// Note that Contains(RequestingPlayer) assumes a compatible member array type. 
-	// If your array uses TObjectPtr<AIP1PlayerState>, 
-	// and your compiler doesn't accept the raw pointer for Contains, 
-	// use ContainsByPredicate to compare Member.Get() with RequestingPlayer.
-}
-
-int32 UIP1SquadManager::GetRoleLimit(EIP1PlayerRole Role) const
-{
-	switch (Role)
-	{
-		case EIP1PlayerRole::Rifleman:
-			return 6;
-		
-		case EIP1PlayerRole::AutomaticRifleman:
-			return 1;
-
-		case EIP1PlayerRole::Medic:
-			return 1;
-
-		case EIP1PlayerRole::Support:
-			return 1;
-
-		default:
-			return 0;
-	}
-}
-
-int32 UIP1SquadManager::CountPlayerWithRole(int32 SquadID, AIP1PlayerState* PlayerState, EIP1PlayerRole RequestedRole,
-	const AIP1PlayerState* ExcludedPlayer) const
-{
-		// Find the squad matching the requested ID.
-	const FIP1SquadData* Squad = Squads.FindByPredicate(
-			[SquadID](const FIP1SquadData& SquadData)
-		{
-			return SquadData.SquadId == SquadID;
-		}
-	);
-		
-	// Squad does not exist.
-	if (!Squad)
-	{
-		return 0;
-	}
-	
-	int32 Count = 0;
-	
-	// Iterate only through this squad's members.
-	for (const TObjectPtr<AIP1PlayerState>& Member : Squad->Members)
-	{
-		// Skip invalid members.
-		if (!IsValid(Member.Get()))
-		{
-			continue;
-		}
-		
-		// Don't count the requesting player.
-		if (Member.Get() == ExcludedPlayer)
-		{
-			continue;
-		}
-		
-		// Check the member's selected role.
-		if (Member->GetSelectedRole() == RequestedRole)
-		{
-			++Count;
-		}
-	}
-	
-	UE_LOG(
-		LogTemp,
-		Log,
-		TEXT("SquadManager | IPSquad %d | Role %d | Count %d"),
-		SquadID,
-		static_cast<int32>(RequestedRole),
-		Count
-		);
-	
-	return Count;
+	return &Squads[SquadIndex];
 }
 
 TArray<FIP1SquadSummary> UIP1SquadManager::BuildSquadSummaries() const
@@ -464,6 +357,18 @@ void UIP1SquadManager::RemovePlayerFromSquadInternal(AIP1PlayerState* PlayerStat
 		Squad.SquadLeader = Squad.Members.Num() > 0
 			? Squad.Members[0]
 			: nullptr;
+	}
+	
+	AIP1GameState* GS = OwningGameState;
+	
+	if (IsValid(GS))
+	{
+		UIP1RoleManager* RoleManager = GS->GetRoleManager();
+		
+		if (IsValid(RoleManager))
+		{
+			RoleManager->RemovePlayerFromRole(PlayerState);
+		}
 	}
 	
 	// Clear the player's squad membership.

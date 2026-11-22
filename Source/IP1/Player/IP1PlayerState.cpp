@@ -59,9 +59,9 @@ void AIP1PlayerState::SetTeam(EIP1Team NewTeam)
 	ForceNetUpdate();
 }
 
-void AIP1PlayerState::SetSelectedRole(EIP1PlayerRole NewSelectedRole)
+void AIP1PlayerState::SetSelectedRole(EIP1Role NewSelectedRole)
 {
-	if (!HasActiveCameraComponent())
+	if (!HasAuthority())
 	{
 		return;
 	}
@@ -73,13 +73,22 @@ void AIP1PlayerState::SetSelectedRole(EIP1PlayerRole NewSelectedRole)
 	
 	SelectedRole = NewSelectedRole;
 	
-	// Server-side notification, if needed. 
+	// Notify the listen-server player's UI.
+	OnSelectedRoleChanged.Broadcast(SelectedRole);
 		
 }
 
 void AIP1PlayerState::OnRep_SelectedRole()
 {
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("PlayerState: SelectedRole replicated: %s"),
+		*UEnum::GetValueAsString(SelectedRole)
+	);
+	
 	// Notify HUD / role selection UI.
+	OnSelectedRoleChanged.Broadcast(SelectedRole);
 	
 	// One detail worth noting: OnRep_SelectedRole() is a client-side replication notification. 
 	// If you want identical notification behavior on the server, 

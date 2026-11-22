@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameMode.h"
 #include "IP1TeamTypes.h"
-#include "IP1/Player/IP1PlayerRoleTypes.h"
+#include "IP1/Squad/IP1Role.h"
 #include "IP1GameMode.generated.h"
 
 /**
@@ -143,7 +143,7 @@ public:
 	 * Combat role
 	 */
 	 
-	void HandleRoleSelection(AIP1PlayerController* PlayerController, EIP1PlayerRole RequestedRole);
+	void HandleRoleSelection(AIP1PlayerController* PlayerController, EIP1Role RequestedRole);
 	
 	
 private:

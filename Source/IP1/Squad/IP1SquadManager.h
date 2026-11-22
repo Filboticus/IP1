@@ -7,11 +7,12 @@
 #include "IP1SquadData.h"
 #include "IP1SquadSummary.h"
 #include "IP1/GameModes/IP1TeamTypes.h"
-#include "IP1/Player/IP1PlayerRoleTypes.h"
+#include "IP1/Squad/IP1Role.h"
 #include "IP1SquadManager.generated.h"
 
 class AIP1GameState;
 class AIP1PlayerState;
+class UIP1RoleManager;
 
 /**
  * 
@@ -39,6 +40,9 @@ public:
 
 	// Retrieves a copy of the squad data.
 	bool GetSquadById(int32 SquadId, FIP1SquadData& OutSquad) const;
+	
+	// // Returns read-only squad data for the specified SquadID.
+	const FIP1SquadData* FindSquadById(int32 SquadId) const;
 
 	//Returns the squad roster for server-side inspection.
 	const TArray<FIP1SquadData>& GetSquads() const
@@ -46,13 +50,7 @@ public:
 		return Squads;
 	}
 	
-	// Combat role
-	bool CanSelectRole(int32 SquadID, const EIP1PlayerRole RequestedRole, AIP1PlayerState* RequestingPlayer) const;
-	
-	int32 GetRoleLimit(EIP1PlayerRole Role) const;
-	
-	int32 CountPlayerWithRole(int32 SquadID, AIP1PlayerState* PlayerState, EIP1PlayerRole RequestedRole, const AIP1PlayerState* ExcludedPlayer = nullptr) const;
-
+	// UI 
 	TArray<FIP1SquadSummary> BuildSquadSummaries() const;
 
 	void RefreshSquadSummaries();

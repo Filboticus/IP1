@@ -4,7 +4,6 @@
 #include "IP1/GameModes/IP1TeamTypes.h"
 #include "IP1SquadNames.h"
 #include "IP1SquadTypes.h"
-
 #include "IP1SquadSummary.generated.h"
 
 /**

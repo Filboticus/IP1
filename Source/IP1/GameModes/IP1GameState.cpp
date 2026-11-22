@@ -3,6 +3,7 @@
 
 #include "IP1GameState.h"
 #include "IP1/Squad/IP1SquadManager.h"
+#include "IP1/Squad/IP1RoleManager.h"
 
 #include "Net/UnrealNetwork.h"
 
@@ -25,6 +26,30 @@ void AIP1GameState::BeginPlay()
 	}
 	
 	SquadManager->RefreshSquadSummaries();
+	
+	if (HasAuthority())
+	{
+		// Create the server-authoritative RoleManager
+		RoleManager = NewObject<UIP1RoleManager>(
+			this,
+			UIP1RoleManager::StaticClass(),
+			TEXT("RoleManager"));
+
+		if (IsValid(RoleManager))
+		{
+			RoleManager->Initialize(this);
+			
+			UE_LOG(LogTemp,
+				Log,
+				TEXT("IP1GameState: RoleManager initialized."));
+		}
+	}
+	
+	UE_LOG(LogTemp,
+		Warning,
+		TEXT("GameState BeginPlay | Authority: %s | RoleManager: %s"),
+		HasAuthority() ? TEXT("Server") : TEXT("Client"),
+		IsValid(RoleManager) ? TEXT("Valid") : TEXT("Null"));
 }
 
 void AIP1GameState::SetMatchPhase(EIP1MatchPhase NewPhase)
@@ -90,6 +115,11 @@ FString AIP1GameState::GetMatchPhaseString() const
 UIP1SquadManager* AIP1GameState::GetSquadManager() const
 {
 	return SquadManager;
+}
+
+UIP1RoleManager* AIP1GameState::GetRoleManager() const
+{
+	return RoleManager;
 }
 
 void AIP1GameState::UpdateReplicatedSquads(const TArray<FIP1SquadData>& NewSquads)
@@ -177,6 +207,13 @@ void AIP1GameState::OnRep_ReplicatedSquads()
 	// ToDo:
 	// notify squad HUD, deployment screen,
 	// scoreboard, or other client-side UI
+}
+
+void AIP1GameState::OnRep_SelectedRole()
+{
+	// ToDo:
+	// notify squad HUD, deployment screen,
+	// scoreboard, or other client-side UI 
 }
 
 void AIP1GameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

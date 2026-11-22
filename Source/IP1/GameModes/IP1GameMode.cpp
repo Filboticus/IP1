@@ -14,6 +14,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "IP1/Player/IP1PlayerStart.h"
 #include "IP1/Player/IP1PlayerState.h"
+#include "IP1/Squad/IP1RoleManager.h"
 #include "IP1/Squad/IP1SquadManager.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -611,10 +612,10 @@ void AIP1GameMode::RestartPlayer(AController* NewPlayer)
 	// Requirement 3: Valid Role
 	// ----------------------------------------
 	
-	const EIP1PlayerRole SelectedRole =
+	const EIP1Role SelectedRole =
 		PS->GetSelectedRole();
 
-	if (SelectedRole == EIP1PlayerRole::None)
+	if (SelectedRole == EIP1Role::None)
 	{
 		UE_LOG(LogTemp, Warning,
 			TEXT("RestartPlayer BLOCKED: %s has no selected role."),
@@ -657,9 +658,9 @@ void AIP1GameMode::RestartPlayer(AController* NewPlayer)
 		*GetNameSafe(NewPlayer->GetPawn()));
 }
 
-void AIP1GameMode::HandleRoleSelection(AIP1PlayerController* PlayerController, EIP1PlayerRole RequestedRole)
+void AIP1GameMode::HandleRoleSelection(AIP1PlayerController* PlayerController, EIP1Role RequestedRole)
 {
-	if (!HasAuthority() || !PlayerController)
+	if (!HasAuthority() || !IsValid(PlayerController))
 	{
 		return;
 	}
@@ -667,15 +668,26 @@ void AIP1GameMode::HandleRoleSelection(AIP1PlayerController* PlayerController, E
 	AIP1PlayerState* PS =
 		PlayerController->GetPlayerState<AIP1PlayerState>();
 
-	if (!PS)
+	if (!IsValid(PS))
+	{
+		return;
+	}
+	
+	// Player must belong to a team and squad.
+	if (PS->GetTeam() == EIP1Team::None || PS->GetSquadId() == INDEX_NONE)
+	{
+		return;
+	}
+	
+	// Reject invalid role values.
+	if (RequestedRole == EIP1Role::None)
 	{
 		return;
 	}
 
-	AIP1GameState* GS =
-		GetGameState<AIP1GameState>();
+	AIP1GameState* GS = GetGameState<AIP1GameState>();
 
-	if (!GS)
+	if (!IsValid(GS))
 	{
 		return;
 	}
@@ -687,82 +699,32 @@ void AIP1GameMode::HandleRoleSelection(AIP1PlayerController* PlayerController, E
 	{
 		return;
 	}
-
-	// Get the player's current Squad ID.
-	const int32 SquadID = PS->GetSquadId();
-
-	// Validate the requested role within their squad.
-	if (!SquadManager->CanSelectRole(
-		SquadID,
-		RequestedRole,
-		PS))
+	
+	UIP1RoleManager* RoleManager = 
+		GS->GetRoleManager();
+	
+	if (!IsValid(RoleManager))
 	{
-		PlayerController->ClientRoleSelectionRejected();
 		return;
 	}
 
-	// Role selection was successful.
-	PS->SetSelectedRole(RequestedRole);
+	const bool bSuccess = RoleManager->AssignPlayerToRole(PS, RequestedRole);
+	
+	if (!bSuccess)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("GameMode: Role assignment failed for %s"),
+			*PS->GetPlayerName());
+		
+		PlayerController->ClientRoleSelectionRejected();
+		return;
+	}
+	
+	UE_LOG(LogTemp, Log,
+		TEXT("GameMode: Role assignment successful for %s. Role: %d"),
+		*PS->GetPlayerName(),
+		static_cast<int32>(RequestedRole));
 }
-
-//bool AIP1GameMode::IsPlayerInValidSquad(const AIP1PlayerState* PlayerState) const
-//{
-	/* if (!IsValid(PlayerState))
-	{
-		return false;
-	}
-
-	const AIP1GameState* GS =
-		GetGameState<AIP1GameState>();
-
-	if (!IsValid(GS))
-	{
-		return false;
-	}
-
-	const UIP1SquadManager* SquadManager =
-		GS->GetSquadManager();
-
-	if (!IsValid(SquadManager))
-	{
-		return false;
-	}
-
-	const int32 SquadID =
-		PlayerState->GetSquadId();
-
-	// Assumes -1 represents no squad.
-	if (SquadID == INDEX_NONE)
-	{
-		return false;
-	}
-
-	// Implement this lookup in your squad manager,
-	// or adapt it to your existing squad data API.
-	const FIP1SquadData* Squad =
-		SquadManager->FindSquadById(SquadID);
-
-	if (!Squad)
-	{
-		return false;
-	}
-
-	// Squad must belong to the player's team.
-	if (Squad->Team != PlayerState->GetTeam())
-	{
-		return false;
-	}
-
-	// Verify actual membership, not just a matching ID.
-	// Adapt Members to your FIP1SquadData structure.
-	if (!Squad->Members.Contains(PlayerState))
-	{
-		return false;
-	}
-
-	return true;
-	*/
-//}
 
 int32 AIP1GameMode::GetTeamPlayerCount(EIP1Team Team) const
 {
@@ -821,7 +783,7 @@ void AIP1GameMode::HandleJoinSquad(AIP1PlayerController* PlayerController, int32
 	if (!bJoined)
 	{
 		UE_LOG(LogTemp, Warning,
-			TEXT("JoinSquad FAILED | Player=%s | SquadID=%d"),
+			TEXT("GM: HandleJoinSquad() FAILED | Player=%s | SquadID=%d"),
 			*PS->GetPlayerName(),
 			SquadID);
 
@@ -829,7 +791,7 @@ void AIP1GameMode::HandleJoinSquad(AIP1PlayerController* PlayerController, int32
 	}
 
 	UE_LOG(LogTemp, Log,
-		TEXT("JoinSquad SUCCESS | Player=%s | SquadID=%d"),
+		TEXT("GM: HandleJoinSquad() SUCCESS | Player=%s | SquadID=%d"),
 		*PS->GetPlayerName(),
 		SquadID);
 }
