@@ -229,6 +229,11 @@ bool UIP1RoleManager::IsRoleAvailable(int32 SquadID, AIP1PlayerState* PlayerStat
 	return CountPlayersWithRole(SquadID, PlayerState, RequestedRole, ExcludedPlayer) < MaxPlayers;
 }
 
+bool UIP1RoleManager::HasValidRoleSelection(AIP1PlayerState* Player) const
+{
+	return false;
+}
+
 int32 UIP1RoleManager::GetRoleLimit(EIP1Role Role) const
 {
 	switch (Role)

@@ -12,7 +12,7 @@
 #include "IP1/Character/IP1Character.h"
 #include "UObject/ConstructorHelpers.h"
 #include "GameFramework/GameStateBase.h"
-#include "IP1/Player/IP1PlayerStart.h"
+#include "IP1/Spawn/IP1PlayerStart.h"
 #include "IP1/Player/IP1PlayerState.h"
 #include "IP1/Squad/IP1RoleManager.h"
 #include "IP1/Squad/IP1SquadManager.h"
@@ -352,10 +352,10 @@ AActor* AIP1GameMode::ChoosePlayerStart_Implementation(AController* Player)
 		UE_LOG(LogTemp, Warning,
 			TEXT("SPAWN DEBUG: Start=%s Team=%d Location=%s"),
 			*GetNameSafe(Start),
-			static_cast<uint8>(Start->Team),
+			static_cast<uint8>(Start->GetTeam()),
 			*Start->GetActorLocation().ToString());
 
-		if (Start->Team == Team)
+		if (Start->GetTeam() == Team)
 		{
 			UE_LOG(LogTemp, Warning,
 				TEXT("SPAWN DEBUG: MATCH FOUND: %s"),

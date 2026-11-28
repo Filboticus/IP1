@@ -19,4 +19,7 @@ public:
 	
 	UFUNCTION(BlueprintPure, Category = "Roles")
 	static TArray<EIP1Role> GetAllRoleTypes();
+	
+	UFUNCTION(BlueprintPure, Category = "Roles")
+	static TArray<EIP1Role> GetInventoryRoleTypes();
 };

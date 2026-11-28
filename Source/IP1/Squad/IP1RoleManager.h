@@ -61,7 +61,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<AIP1GameState> OwningGameState = nullptr;
 	
-	// Authoriative role data, maintained by this manager.
+	// Authoritative role data, maintained by this manager.
 	//UPROPERTY()
 	//TArray<EIP1Role> Roles;
 	
