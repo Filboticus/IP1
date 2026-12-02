@@ -7,7 +7,7 @@ UENUM(BlueprintType)
 enum class EIP1SpawnPointType : uint8
 {
 	None				UMETA(DisplayName = "None"),
-	HeadQuarters		UMETA(DisplayName = "Head Quarters"),
+	Headquarters		UMETA(DisplayName = "Headquarters"),
 	Garrison			UMETA(DisplayName = "Garrison"),
 	Outpost				UMETA(DisplayName = "Outpost")
 };

@@ -20,6 +20,38 @@ void UIP1SpawnManager::Initialize(AIP1GameState* InGameState)
 		TEXT("[SERVER][SpawnManager] Initialized."));
 	
 	RegisterLevelSpawnPoints();
+	
+	//* START --- TEST SPAWN POINT LOOK UP & SpawnPointSummaries
+	
+	AIP1PlayerStart* TestSpawnPoint = FindSpawnPointByID(2);
+	
+	if (IsValid(TestSpawnPoint))
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[SERVER][SpawnManager] Lookup successful: %s"),
+			*TestSpawnPoint->GetSpawnPointName().ToString());
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("[SERVER][SpawnManager] Lookup failed."));
+	}
+	
+	const TArray<FIP1SpawnPointSummary> Summaries =
+	BuildSpawnPointSummaries();
+
+	for (const FIP1SpawnPointSummary& Summary : Summaries)
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[SERVER][SpawnManager] Summary: ID=%d, Name=%s, Team=%s, Enabled=%s, Location=%s"),
+			Summary.SpawnPointID,
+			*Summary.SpawnPointName.ToString(),
+			*UEnum::GetValueAsString(Summary.Team),
+			Summary.bIsSpawnEnabled ? TEXT("True") : TEXT("False"),
+			*Summary.WorldLocation.ToString());
+	}
+	
+	//* END --- TEST SPAWN POINT LOOK UP & SpawnPointSummaries
 }
 
 void UIP1SpawnManager::RegisterLevelSpawnPoints()
@@ -124,5 +156,104 @@ bool UIP1SpawnManager::RegisterSpawnPoint(AIP1PlayerStart* PlayerStart)
 
 AIP1PlayerStart* UIP1SpawnManager::FindSpawnPointByID(int32 SpawnPointID) const
 {
+	if (!IsValid(OwningGameState) || 
+		!OwningGameState->HasAuthority())
+	{
+		return nullptr;
+	}
+	
+	for (const FIP1SpawnPointData& SpawnPoint : SpawnPoints)
+	{
+		if (SpawnPoint.SpawnPointID == SpawnPointID && 
+			SpawnPoint.IsValidSpawnPoint())
+		{
+			return SpawnPoint.PlayerStart.Get();
+		}
+	}
+	
 	return nullptr;
 }
+
+TArray<FIP1SpawnPointSummary> UIP1SpawnManager::BuildSpawnPointSummaries() const
+{
+	TArray<FIP1SpawnPointSummary> Summaries;
+	
+	if (!IsValid(OwningGameState) || !OwningGameState->HasAuthority())
+	{
+		return Summaries;
+	}
+	
+	Summaries.Reserve(SpawnPoints.Num());
+	
+	for (const FIP1SpawnPointData& SpawnPoint : SpawnPoints)
+	{
+		if (!SpawnPoint.IsValidSpawnPoint())
+		{
+			continue;
+		}
+		
+		const AIP1PlayerStart* PlayerStart = SpawnPoint.PlayerStart.Get();
+		
+		FIP1SpawnPointSummary Summary;
+		
+		Summary.SpawnPointID = SpawnPoint.SpawnPointID;
+		
+		Summary.SpawnPointName = PlayerStart->GetSpawnPointName();
+		
+		Summary.Team = PlayerStart->GetTeam();
+		
+		Summary.SpawnPointType = PlayerStart->GetSpawnPointType();
+		
+		Summary.WorldLocation = PlayerStart->GetActorLocation();
+		
+		Summary.bIsSpawnEnabled = PlayerStart->IsSpawnEnabled();
+		
+		Summaries.Add(Summary);
+	}
+	
+	// Keep the spawn point list in a predictable order.
+	
+	Summaries.Sort(
+		[](const FIP1SpawnPointSummary& A,
+					const FIP1SpawnPointSummary& B)
+		{
+			return A.SpawnPointID < B.SpawnPointID;
+		});
+	
+	return Summaries;
+}
+
+void UIP1SpawnManager::RefreshSpawnPointSummaries()
+{
+	// Get the GameState that owns this SpawnManager.
+	AIP1GameState* GS = OwningGameState;
+	
+	if (!IsValid(GS))
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("RefreshSpawnPointSummaries: Game State is not valid."));
+		
+		return;
+	}
+	
+	// Only the server can publish spawn summaries.
+	if (!GS->HasAuthority())
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("RefreshSpawnPointSummaries: Called without server Authority."));
+		
+		return;
+	}
+	
+	// Convert authoritative spawn data into lightweight summaries.
+	const TArray<FIP1SpawnPointSummary>& NewSummaries = BuildSpawnPointSummaries();
+	
+	// Update the replicated array in GameState.
+	GS->PublishSpawnPointSummaries(NewSummaries);
+	
+	UE_LOG(LogTemp, Log, 
+		TEXT("RefreshSpawnPointSummaries: Published %d Spawn Summaries."),
+		NewSummaries.Num());
+	
+}
+

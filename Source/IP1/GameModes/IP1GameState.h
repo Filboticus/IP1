@@ -8,16 +8,19 @@
 #include "IP1/Squad/IP1Role.h"
 #include "IP1/Squad/IP1SquadSummary.h"
 #include "IP1/Squad/IP1SquadData.h"
+#include "IP1/Spawn/IP1SpawnPointSummary.h"
 #include "IP1GameState.generated.h"
 
 class UIP1SquadManager;
 class UIP1RoleManager;
+class UIP1SpawnManager;
 
 /**
  * 
  */
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FIP1OnSquadSummariesChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FIP1OnSpawnPointSummariesChanged);
 
 UCLASS()
 class IP1_API AIP1GameState : public AGameState
@@ -29,6 +32,8 @@ public:
 	AIP1GameState();
 
 	virtual void BeginPlay() override;
+	
+	bool AreGameplayManagersInitialized() const;
 
 	// Current phase of the match.
 	UPROPERTY(ReplicatedUsing = OnRep_MatchPhase, BlueprintReadOnly, Category = "Match")
@@ -52,17 +57,18 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Match")
 	FString GetMatchPhaseString() const;
-
-	// The squad manager is owned by this GameState.
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Squads")
-	TObjectPtr<UIP1SquadManager> SquadManager;
-
+	
+	// Returns the authoritative SquadManager on the server.
 	UFUNCTION(BlueprintPure, Category = "Squads")
 	UIP1SquadManager* GetSquadManager() const;
 	
 	// Returns the authoritative RoleManager on the server.
 	UFUNCTION(BlueprintPure, Category = "Squads")
 	UIP1RoleManager* GetRoleManager() const;
+	
+	// Returns the authoritative SpawnManger on the server. 
+	UFUNCTION(BlueprintPure, Category = "Squads")
+	UIP1SpawnManager* GetSpawnManager() const;
 	
 	// Replicated snapshot of the authoritative squad roster.
 	UPROPERTY(ReplicatedUsing = OnRep_ReplicatedSquads, BlueprintReadOnly, Category = "Squads")
@@ -83,20 +89,58 @@ public:
 	
 	UPROPERTY(ReplicatedUsing = OnRep_SelectedRole, BlueprintReadOnly, Category = "Roles")
 	EIP1Role SelectedRole = EIP1Role::None;
+	
+	
+	// ----------------------------------------
+	// Spawn Point Summaries
+	// ----------------------------------------
+	
+	// Read-only access for the deployment UI.
+	UFUNCTION(BlueprintPure, Category = "Spawns")
+	TArray<FIP1SpawnPointSummary> GetSpawnPointSummaries() const;
+	
+	// Server publishes the latest spawn summaries.
+	void PublishSpawnPointSummaries(const TArray<FIP1SpawnPointSummary>& NewSummaries);
+	
+	UPROPERTY(BlueprintAssignable, Category = "Spawns")
+	FIP1OnSpawnPointSummariesChanged OnSpawnPointSummariesChanged;
 
-private: 
-	// Server-authoritative role manager.
+private:
+	bool bGameplayManagersInitialized = false;
+	
+	// Server-authoritative Squad Manager.
+	UPROPERTY(Transient)
+	TObjectPtr<UIP1SquadManager> SquadManager = nullptr;
+	
+	// Server-authoritative Role Manager.
 	UPROPERTY(Transient)
 	TObjectPtr<UIP1RoleManager> RoleManager = nullptr;
 	
+	// Server-authoritative Spawn Manger.
+	UPROPERTY(Transient)
+	TObjectPtr<UIP1SpawnManager> SpawnManager = nullptr;
 	
-protected:
+	// ----------------------------------------
+	// Replicated Squad Data
+	// ----------------------------------------
+	
 	UPROPERTY(ReplicatedUsing = OnRep_SquadSummaries)
 	TArray<FIP1SquadSummary> SquadSummaries;
 	
 	UFUNCTION()
 	void OnRep_SquadSummaries();
 	
+	// ----------------------------------------
+	// Replicated Spawn Point Data
+	// ----------------------------------------
+	
+	UPROPERTY(ReplicatedUsing = OnRep_SpawnPointSummaries)
+	TArray<FIP1SpawnPointSummary> SpawnPointSummaries;
+	
+	UFUNCTION()
+	void OnRep_SpawnPointSummaries();
+
+protected:
 	UFUNCTION()
 	void OnRep_MatchPhase();
 
@@ -108,5 +152,4 @@ protected:
 
 public:
 	void virtual GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-	
 };

@@ -11,11 +11,11 @@ void UIP1DeploymentWidget::RefreshDeploymentUI()
 	// Refresh Squads List
 	BP_RefreshSquadList();
 	
-	// Refresh Role List();
+	// Refresh Roles List
 	BP_RefreshRoleList();
 	
-	// Future:
-	// Refresh spawn locations
+	// Refresh Spawns List
+	BP_RefreshSpawnList();
 }
 
 void UIP1DeploymentWidget::NativeConstruct()

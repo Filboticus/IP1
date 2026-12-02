@@ -4,52 +4,75 @@
 #include "IP1GameState.h"
 #include "IP1/Squad/IP1SquadManager.h"
 #include "IP1/Squad/IP1RoleManager.h"
-
+#include "IP1/Spawn/IP1SpawnManager.h"
 #include "Net/UnrealNetwork.h"
 
 AIP1GameState::AIP1GameState()
 {
 	bReplicates = true;
-	
-	//MatchPhase = EIP1MatchPhase::WaitingToStart;
-
-	SquadManager = CreateDefaultSubobject<UIP1SquadManager>(TEXT("SquadManager"));
 }
 
 void AIP1GameState::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (SquadManager)
+	// Initialize Squad Manager
+	
+	// Gameplay Manager are server-authoritative.
+	if (!HasAuthority())
+	{
+		return;
+	}
+	
+	// Create Gameplay Managers.
+	SquadManager = NewObject<UIP1SquadManager>(this, TEXT("SquadManager"));
+	
+	RoleManager = NewObject<UIP1RoleManager>(this, TEXT("RoleManager"));
+	
+	SpawnManager = NewObject<UIP1SpawnManager>(this, TEXT("SpawnManager"));
+	
+	// Initialize Squad Manager
+	if (IsValid(SquadManager))
 	{
 		SquadManager->Initialize(this);
+		
+		UE_LOG(LogTemp, Log,
+			TEXT("[SERVER][IP1GameState]: SquadManager initialized."));
 	}
 	
-	SquadManager->RefreshSquadSummaries();
-	
-	if (HasAuthority())
+	// Initialize Role Manager
+	if (IsValid(RoleManager))
 	{
-		// Create the server-authoritative RoleManager
-		RoleManager = NewObject<UIP1RoleManager>(
-			this,
-			UIP1RoleManager::StaticClass(),
-			TEXT("RoleManager"));
-
-		if (IsValid(RoleManager))
-		{
-			RoleManager->Initialize(this);
+		RoleManager->Initialize(this);
 			
-			UE_LOG(LogTemp,
-				Log,
-				TEXT("IP1GameState: RoleManager initialized."));
-		}
+		UE_LOG(LogTemp, Log,
+			TEXT("[SERVER][IP1GameState]: RoleManager initialized."));
 	}
 	
-	UE_LOG(LogTemp,
-		Warning,
-		TEXT("GameState BeginPlay | Authority: %s | RoleManager: %s"),
-		HasAuthority() ? TEXT("Server") : TEXT("Client"),
-		IsValid(RoleManager) ? TEXT("Valid") : TEXT("Null"));
+	// Initialize Spawn Manager.
+	if (IsValid(SpawnManager))
+	{
+		SpawnManager->Initialize(this);
+		
+		UE_LOG(LogTemp, Log,
+			TEXT("[SERVER][IP1GameState]: SpawnManager initialized."));
+	}
+	
+	// Refresh replicated gameplay data.
+	if (IsValid(SquadManager))
+	{
+		SquadManager->RefreshSquadSummaries();
+	}
+	
+	if (IsValid(SpawnManager))
+	{
+		SpawnManager->RefreshSpawnPointSummaries();
+	}
+}
+
+bool AIP1GameState::AreGameplayManagersInitialized() const
+{
+	return bGameplayManagersInitialized;
 }
 
 void AIP1GameState::SetMatchPhase(EIP1MatchPhase NewPhase)
@@ -122,6 +145,11 @@ UIP1RoleManager* AIP1GameState::GetRoleManager() const
 	return RoleManager;
 }
 
+UIP1SpawnManager* AIP1GameState::GetSpawnManager() const
+{
+	return SpawnManager;
+}
+
 void AIP1GameState::UpdateReplicatedSquads(const TArray<FIP1SquadData>& NewSquads)
 {
 	if (!HasAuthority())
@@ -144,10 +172,9 @@ void AIP1GameState::PublishSquadSummaries(const TArray<FIP1SquadSummary>& NewSum
 {
 	if (!HasAuthority())
 	{
-		UE_LOG(
-			LogTemp,
-			Warning,
+		UE_LOG(LogTemp, Warning,
 			TEXT("PublishSquadSummaries: Called without authority."));
+		
 		return;
 	}
 
@@ -160,6 +187,30 @@ void AIP1GameState::PublishSquadSummaries(const TArray<FIP1SquadSummary>& NewSum
 	ForceNetUpdate();
 }
 
+void AIP1GameState::PublishSpawnPointSummaries(const TArray<FIP1SpawnPointSummary>& NewSummaries)
+{
+	if (!HasAuthority())
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("PublishSpawnPointSummaries: Called without authority."));
+		
+		return;
+	}
+	
+	SpawnPointSummaries = NewSummaries;
+	
+	// Notify server-side listeners.
+	OnSpawnPointSummariesChanged.Broadcast();
+	
+	// Request prompt replication.
+	ForceNetUpdate();
+}
+
+TArray<FIP1SpawnPointSummary> AIP1GameState::GetSpawnPointSummaries() const
+{
+	return SpawnPointSummaries;
+}
+
 void AIP1GameState::OnRep_SquadSummaries()
 {
 	UE_LOG(
@@ -169,6 +220,15 @@ void AIP1GameState::OnRep_SquadSummaries()
 		SquadSummaries.Num());
 
 	OnSquadSummariesChanged.Broadcast();
+}
+
+void AIP1GameState::OnRep_SpawnPointSummaries()
+{
+	UE_LOG(LogTemp, Log,
+		TEXT("[CLIENT][GameState] Received %d spawn point summaries."),
+		SpawnPointSummaries.Num());
+	
+	OnSpawnPointSummariesChanged.Broadcast();
 }
 
 void AIP1GameState::OnRep_MatchPhase()
@@ -224,4 +284,5 @@ void AIP1GameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AIP1GameState, MatchEndServerTime);
 	DOREPLIFETIME(AIP1GameState, ReplicatedSquads);
 	DOREPLIFETIME(AIP1GameState, SquadSummaries);
+	DOREPLIFETIME(AIP1GameState, SpawnPointSummaries);
 }

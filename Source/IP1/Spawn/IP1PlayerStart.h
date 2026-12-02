@@ -31,7 +31,7 @@ public:
 	EIP1SpawnPointType GetSpawnPointType() const;
 	
 	UFUNCTION(BlueprintPure, Category = "Spawn")
-	bool IsSpawnEnabled();
+	bool IsSpawnEnabled() const;
 
 protected:
 	// Unique identifier for the spawn point. s

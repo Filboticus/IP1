@@ -14,6 +14,10 @@ struct FIP1SpawnPointSummary
     UPROPERTY(BlueprintReadOnly, Category = "Spawn")
     int32 SpawnPointID = INDEX_NONE;
     
+    // Display name used by the deployment UI.
+    UPROPERTY(BlueprintReadOnly, Category = "Spawn")
+    FText SpawnPointName;
+    
     // Team that owns this spawn point.
     UPROPERTY(BlueprintReadOnly, Category = "Spawn")
     EIP1Team Team = EIP1Team::None;
@@ -26,7 +30,7 @@ struct FIP1SpawnPointSummary
     UPROPERTY(BlueprintReadOnly, Category = "Spawn")
     FVector WorldLocation = FVector::ZeroVector;
     
-    // Wether players can currently use this spawn.
+    // Whether players can currently use this spawn.
     UPROPERTY(BlueprintReadOnly, Category = "Spawn")
     bool bIsSpawnEnabled = false;
 };

@@ -41,12 +41,18 @@ public:
 
 	AIP1PlayerStart* FindSpawnPointByID(int32 SpawnPointID) const;
 	
-	TArray<FIP1SpawnPointSummary> BuildSpawnPointSummary() const;
+	TArray<FIP1SpawnPointSummary> BuildSpawnPointSummaries() const;
 	
 	int32 GetRegisteredSpawnPointCount() const
 	{
 		return SpawnPoints.Num();
 	}
+	
+	// ----------------------------------------
+	// UI
+	// ----------------------------------------
+	
+	void RefreshSpawnPointSummaries();
 	
 private:
 	

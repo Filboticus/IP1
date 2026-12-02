@@ -76,20 +76,6 @@ void AIP1GameMode::BeginPlay()
 	{
 		return;
 	}
-	
-#if WITH_EDITOR
-
-	// Create three Allied test squads.
-	SquadManager->CreateTestSquad(EIP1Team::Allies);
-	SquadManager->CreateTestSquad(EIP1Team::Allies);
-	SquadManager->CreateTestSquad(EIP1Team::Allies);
-	
-	// Create 2 Axis test squads.
-	SquadManager->CreateTestSquad(EIP1Team::Axis);
-	SquadManager->CreateTestSquad(EIP1Team::Axis);
-	
-
-#endif
 }
 
 void AIP1GameMode::StartPlay()

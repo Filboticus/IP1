@@ -310,19 +310,14 @@ void UIP1SquadManager::RefreshSquadSummaries()
 		return;
 	}
 
-	// Convert authoritative squad data into
-	// lightweight summaries.
-	const TArray<FIP1SquadSummary> NewSummaries =
-		BuildSquadSummaries();
+	// Convert authoritative squad data into lightweight summaries.
+	const TArray<FIP1SquadSummary> NewSummaries = BuildSquadSummaries();
 
 	// Update the replicated array in GameState.
 	GS->PublishSquadSummaries(NewSummaries);
 
-	UE_LOG(
-		LogTemp,
-		Log,
-		TEXT("RefreshSquadSummaries: "
-			 "Published %d squad summaries."),
+	UE_LOG(LogTemp, Log,
+		TEXT("RefreshSquadSummaries: Published %d squad summaries."),
 		NewSummaries.Num());
 }
 

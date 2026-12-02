@@ -31,7 +31,7 @@ EIP1SpawnPointType AIP1PlayerStart::GetSpawnPointType() const
 	return SpawnPointType;
 }
 
-bool AIP1PlayerStart::IsSpawnEnabled()
+bool AIP1PlayerStart::IsSpawnEnabled() const
 {
-	return bIsSpawnEnabled = true;
+	return bIsSpawnEnabled;
 }

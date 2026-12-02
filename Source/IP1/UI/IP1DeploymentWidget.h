@@ -35,6 +35,9 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Deployment|Role")
 	void BP_RefreshRoleList();
 	
+	UFUNCTION(BlueprintImplementableEvent, Category = "Deployment|Spawn")
+	void BP_RefreshSpawnList();
+	
 	UPROPERTY()
 	TObjectPtr<AIP1GameState> CachedGameState;
 };
