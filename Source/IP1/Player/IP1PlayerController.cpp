@@ -103,6 +103,32 @@ void AIP1PlayerController::RequestRoleSelection(EIP1Role RequestedRole)
 	ServerRequestRoleSelection(RequestedRole);
 }
 
+void AIP1PlayerController::RequestSpawnPointSelection(int32 RequestedSpawnPointID)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+	
+	ServerRequestSpawnPointSelection(RequestedSpawnPointID);
+}
+
+void AIP1PlayerController::ServerRequestSpawnPointSelection_Implementation(int32 RequestedSpawnPointID)
+{
+	UE_LOG(LogTemp, Log,
+		TEXT("[SERVER][PlayerController] ServerRequestSpawnPointSelection: ID=%d."),
+		RequestedSpawnPointID);
+
+	AIP1GameMode* GM = GetWorld()->GetAuthGameMode<AIP1GameMode>();
+
+	if (!IsValid(GM))
+	{
+		return;
+	}
+
+	GM->HandleSpawnPointSelection(this, RequestedSpawnPointID);
+}
+
 void AIP1PlayerController::ServerRequestRoleSelection_Implementation(EIP1Role RequestedRole)
 {
 	if (RequestedRole == EIP1Role::None)
@@ -187,6 +213,14 @@ void AIP1PlayerController::ServerRequestJoinSquad_Implementation(int32 SquadID)
 	}
 	
 	GM->HandleJoinSquad(this, SquadID);
+}
+
+void AIP1PlayerController::ClientSpawnPointSelectionRejected_Implementation()
+{
+	UE_LOG(LogTemp, Warning,
+		TEXT("[CLIENT][PlayerController] Spawn point selection rejected."));
+
+	BP_OnSpawnPointSelectionRejected();
 }
 
 void AIP1PlayerController::BeginPlay()

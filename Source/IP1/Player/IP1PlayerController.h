@@ -83,6 +83,22 @@ public:
 
 	UFUNCTION(Client, Reliable)
 	void ClientRoleSelectionRejected();
+	
+	// ----------------------------------------
+	// Spawn Point Selection RPCs
+	// ----------------------------------------
+
+	UFUNCTION(BlueprintCallable, Category = "Player|Spawn")
+	void RequestSpawnPointSelection(int32 RequestedSpawnPointID);
+	
+	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "Spawn")
+	void ServerRequestSpawnPointSelection(int32 RequestedSpawnPointID);
+	
+	UFUNCTION(Client, Reliable)
+	void ClientSpawnPointSelectionRejected();
+	
+	UFUNCTION(BlueprintImplementableEvent, Category = "Spawn")
+	void BP_OnSpawnPointSelectionRejected();
 
 protected:
 

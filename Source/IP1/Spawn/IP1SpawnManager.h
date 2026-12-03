@@ -9,6 +9,7 @@
 #include "IP1SpawnManager.generated.h"
 
 class AIP1GameState;
+class AIP1PlayerState;
 class AIP1PlayerStart;
 
 /**
@@ -47,6 +48,21 @@ public:
 	{
 		return SpawnPoints.Num();
 	}
+	
+	// ----------------------------------------
+	// Spawn Point Selection
+	// ----------------------------------------
+
+	bool CanSelectSpawnPoint(
+		const AIP1PlayerState* PlayerState,
+		int32 SpawnPointID) const;
+
+	bool AssignPlayerToSpawnPoint(
+		AIP1PlayerState* PlayerState,
+		int32 SpawnPointID);
+
+	bool RemovePlayerFromSpawnPoint(
+		AIP1PlayerState* PlayerState);
 	
 	// ----------------------------------------
 	// UI

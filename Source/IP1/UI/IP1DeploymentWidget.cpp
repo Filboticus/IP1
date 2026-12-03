@@ -15,7 +15,7 @@ void UIP1DeploymentWidget::RefreshDeploymentUI()
 	BP_RefreshRoleList();
 	
 	// Refresh Spawns List
-	BP_RefreshSpawnList();
+	BP_RefreshSpawnPointList();
 }
 
 void UIP1DeploymentWidget::NativeConstruct()

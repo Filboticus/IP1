@@ -55,7 +55,14 @@ public:
 	virtual void StartMatch() override;
 
 	virtual void EndMatch() override;
+	
+	// ----------------------------------------
+	// Spawn Point Selection
+	// ----------------------------------------
+	
+	void HandleSpawnPointSelection(AIP1PlayerController* PlayerController, int32 RequestedSpawnPointID);
 
+	
 protected:
 	void BeginWarmup();
 

@@ -16,6 +16,7 @@
 #include "IP1/Player/IP1PlayerState.h"
 #include "IP1/Squad/IP1RoleManager.h"
 #include "IP1/Squad/IP1SquadManager.h"
+#include "IP1/SPAWN/IP1SpawnManager.h"
 #include "Kismet/GameplayStatics.h"
 
 
@@ -211,6 +212,56 @@ void AIP1GameMode::EndMatch()
 	UE_LOG(LogTemp,
 		Log,
 		TEXT("MATCH: Ended."))
+}
+
+void AIP1GameMode::HandleSpawnPointSelection(AIP1PlayerController* PlayerController, int32 RequestedSpawnPointID)
+{
+	if (!HasAuthority() || !IsValid(PlayerController))
+	{
+		return;
+	}
+	
+	// Retrieve PlayerState.
+	
+	AIP1PlayerState* PS = PlayerController->GetPlayerState<AIP1PlayerState>();
+	
+	if (!IsValid(PS))
+	{
+		return;
+	}
+	
+	// Retrieve GameState.
+	
+	AIP1GameState* GS = GetGameState<AIP1GameState>();
+	
+	if (!IsValid(GS))
+	{
+		return;
+	}
+	
+	// Retrieve SpawnManager.
+
+	UIP1SpawnManager* SpawnManager =
+		GS->GetSpawnManager();
+
+	if (!IsValid(SpawnManager))
+	{
+		return;
+	}
+	
+	// Validate and assign the requested spawn point.
+
+	if (!SpawnManager->AssignPlayerToSpawnPoint(PS, RequestedSpawnPointID))
+	{
+		PlayerController->ClientSpawnPointSelectionRejected();
+
+		return;
+	}
+	
+	UE_LOG(LogTemp, Log,
+		TEXT("[SERVER][GameMode] Spawn point selection approved. Player=%s, SpawnPointID=%d."),
+		*PS->GetPlayerName(),
+		RequestedSpawnPointID);
 }
 
 void AIP1GameMode::BeginWarmup()

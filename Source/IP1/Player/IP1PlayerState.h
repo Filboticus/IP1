@@ -16,6 +16,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnTeamChanged, EIP1Team, NewTeam);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnSelectedRoleChanged, EIP1Role, NewRole);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnSelectedSpawnPointChanged, int32, NewSpawnPointID);
 
 UCLASS()
 class IP1_API AIP1PlayerState : public APlayerState
@@ -36,21 +37,48 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Player|Team")
 	EIP1Team GetTeam() const {return Team;}
 
-	// Combat role
-public:
+	// ----------------------------------------
+	// Role Selection
+	// ----------------------------------------
+	
 	UFUNCTION(BlueprintPure, Category = "Player|Role")
 	EIP1Role GetSelectedRole() const { return SelectedRole; }
 	
 	// Called only by authoritative server logic.
 	void SetSelectedRole(EIP1Role NewSelectedRole);
 	
+	// ----------------------------------------
+	// Spawn Point Selection
+	// ----------------------------------------
+	
+	UFUNCTION(BlueprintPure, Category = "Player|Spawn")
+	int32 GetSelectedSpawnPointID() const;
+	
+	void SetSelectedSpawnPointID(int32 NewSpawnPointID);
+	
+	UPROPERTY(BlueprintAssignable, Category = "Player|Spawn")
+	FIP1OnSelectedSpawnPointChanged OnSelectedSpawnPointChanged;
+	
 private:
+	// ----------------------------------------
+	// Replicated Role Selection
+	// ----------------------------------------
+	
 	UPROPERTY(ReplicatedUsing = OnRep_SelectedRole, BlueprintReadOnly, Category = "Player|Role",  meta = (AllowPrivateAccess = "true"))
 	EIP1Role SelectedRole = EIP1Role::None;
 	
-protected:
 	UFUNCTION()
 	void OnRep_SelectedRole();
+	
+	// ----------------------------------------
+	// Replicated Spawn Point Selection
+	// ----------------------------------------
+	
+	UPROPERTY(ReplicatedUsing = OnRep_SelectedSpawnPointID)
+	int32 SelectedSpawnPointID = INDEX_NONE;
+	
+	UFUNCTION()
+	void OnRep_SelectedSpawnPointID();
 
 	// Squad membership
 public:

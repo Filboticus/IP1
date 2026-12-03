@@ -36,7 +36,7 @@ protected:
 	void BP_RefreshRoleList();
 	
 	UFUNCTION(BlueprintImplementableEvent, Category = "Deployment|Spawn")
-	void BP_RefreshSpawnList();
+	void BP_RefreshSpawnPointList();
 	
 	UPROPERTY()
 	TObjectPtr<AIP1GameState> CachedGameState;

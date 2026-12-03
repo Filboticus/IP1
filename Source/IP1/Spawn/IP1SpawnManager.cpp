@@ -2,6 +2,7 @@
 
 
 #include "IP1SpawnManager.h"
+#include "IP1/Player/IP1PlayerState.h"
 #include "IP1PlayerStart.h"
 #include "IP1/GameModes/IP1GameState.h"
 #include "EngineUtils.h"
@@ -221,6 +222,91 @@ TArray<FIP1SpawnPointSummary> UIP1SpawnManager::BuildSpawnPointSummaries() const
 		});
 	
 	return Summaries;
+}
+
+bool UIP1SpawnManager::CanSelectSpawnPoint(const AIP1PlayerState* PlayerState, int32 SpawnPointID) const
+{
+	// Validate server authority.
+	
+	if (!IsValid(OwningGameState) || !OwningGameState->HasAuthority())
+	{
+		return false;
+	}
+	
+	// Validate PlayerState.
+	
+	if (!IsValid(PlayerState))
+	{
+		return false;
+	}
+	
+	// Validate player Team.
+	
+	if (PlayerState->GetTeam() != EIP1Team::Allies &&
+		PlayerState->GetTeam() != EIP1Team::Axis)
+	{
+		return false;
+	}
+	
+	// Find the requested spawn point.
+	
+	const AIP1PlayerStart* PlayerStart = FindSpawnPointByID(SpawnPointID);
+	
+	if (!IsValid(PlayerStart))
+	{
+		return false;
+	}
+	
+	// Validate team ownership.
+	
+	if (PlayerStart->GetTeam() != PlayerState->GetTeam())
+	{
+		return false;
+	}
+	
+	// Validate spawn point availability.
+	
+	if (!PlayerStart->IsSpawnEnabled())
+	{
+		return false;
+	}
+	
+	return true;
+}
+
+bool UIP1SpawnManager::AssignPlayerToSpawnPoint(AIP1PlayerState* PlayerState, int32 SpawnPointID)
+{
+	if (!CanSelectSpawnPoint(PlayerState, SpawnPointID))
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("[SERVER][SpawnManager] Spawn point selection rejected. ID=%d."),
+			SpawnPointID);
+		
+		return false;
+	}
+	
+	PlayerState->SetSelectedSpawnPointID(SpawnPointID);
+	
+	UE_LOG(LogTemp, Log,
+		TEXT("[SERVER][SpawnManager] Assigned player %s to spawn point %d."),
+		*PlayerState->GetPlayerName(),
+		SpawnPointID);
+	
+	return true;
+}
+
+bool UIP1SpawnManager::RemovePlayerFromSpawnPoint(AIP1PlayerState* PlayerState)
+{
+	if (!IsValid(OwningGameState) ||
+		!OwningGameState->HasAuthority() ||
+		!IsValid(PlayerState))
+	{
+		return false;
+	}
+	
+	PlayerState->SetSelectedSpawnPointID(INDEX_NONE);
+	
+	return true;
 }
 
 void UIP1SpawnManager::RefreshSpawnPointSummaries()

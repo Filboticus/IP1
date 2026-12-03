@@ -78,6 +78,32 @@ void AIP1PlayerState::SetSelectedRole(EIP1Role NewSelectedRole)
 		
 }
 
+int32 AIP1PlayerState::GetSelectedSpawnPointID() const
+{
+	return SelectedSpawnPointID;
+}
+
+void AIP1PlayerState::SetSelectedSpawnPointID(int32 NewSpawnPointID)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	
+	if (SelectedSpawnPointID == NewSpawnPointID)
+	{
+		return;
+	}
+	
+	SelectedSpawnPointID = NewSpawnPointID;
+	
+	UE_LOG(LogTemp, Log,
+		TEXT("[SERVER][PlayerState] Player %s selected spawn point ID %d."),
+		*GetPlayerName(), SelectedSpawnPointID);
+	
+	OnSelectedSpawnPointChanged.Broadcast(SelectedSpawnPointID);
+}
+
 void AIP1PlayerState::OnRep_SelectedRole()
 {
 	UE_LOG(
@@ -93,6 +119,16 @@ void AIP1PlayerState::OnRep_SelectedRole()
 	// One detail worth noting: OnRep_SelectedRole() is a client-side replication notification. 
 	// If you want identical notification behavior on the server, 
 	// call a shared handler explicitly from SetSelectedRole() as well.
+}
+
+void AIP1PlayerState::OnRep_SelectedSpawnPointID()
+{
+	UE_LOG(LogTemp, Log,
+		TEXT("[CLIENT][PlayerState] SelectedSpawnPointID replicated: %d."),
+		SelectedSpawnPointID);
+
+	OnSelectedSpawnPointChanged.Broadcast(
+		SelectedSpawnPointID);
 }
 
 int32 AIP1PlayerState::GetSquadId() const
@@ -182,11 +218,9 @@ void AIP1PlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AIP1PlayerState, Team);
-
 	DOREPLIFETIME(AIP1PlayerState, SquadId);
-
 	DOREPLIFETIME(AIP1PlayerState, bIsSquadLeader);
-	
 	DOREPLIFETIME(AIP1PlayerState, SelectedRole);
+	DOREPLIFETIME(AIP1PlayerState, SelectedSpawnPointID);
 }
 
