@@ -229,9 +229,52 @@ bool UIP1RoleManager::IsRoleAvailable(int32 SquadID, AIP1PlayerState* PlayerStat
 	return CountPlayersWithRole(SquadID, PlayerState, RequestedRole, ExcludedPlayer) < MaxPlayers;
 }
 
-bool UIP1RoleManager::HasValidRoleSelection(AIP1PlayerState* Player) const
+bool UIP1RoleManager::IsPlayerRoleValid(AIP1PlayerState* PlayerState) const
 {
-	return false;
+	if (!IsValid(OwningGameState) ||
+	!OwningGameState->HasAuthority() ||
+	!IsValid(PlayerState))
+	{
+		return false;
+	}
+
+	const EIP1Role SelectedRole =
+		PlayerState->GetSelectedRole();
+
+	if (SelectedRole == EIP1Role::None)
+	{
+		return false;
+	}
+
+	const UIP1SquadManager* SquadManager =
+		GetSquadManager();
+
+	if (!IsValid(SquadManager))
+	{
+		return false;
+	}
+
+	if (!SquadManager->IsPlayerInValidSquad(PlayerState))
+	{
+		return false;
+	}
+
+	const int32 MaxPlayers =
+		GetRoleLimit(SelectedRole);
+
+	if (MaxPlayers <= 0)
+	{
+		return false;
+	}
+
+	const int32 OtherPlayersWithRole =
+		CountPlayersWithRole(
+			PlayerState->GetSquadId(),
+			PlayerState,
+			SelectedRole,
+			PlayerState);
+
+	return OtherPlayersWithRole < MaxPlayers;
 }
 
 int32 UIP1RoleManager::GetRoleLimit(EIP1Role Role) const

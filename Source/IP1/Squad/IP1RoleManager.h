@@ -43,7 +43,7 @@ public:
 	
 	bool IsRoleAvailable(int32 SquadID, AIP1PlayerState* PlayerState, EIP1Role RequestedRole, const AIP1PlayerState* ExcludedPlayer = nullptr) const;
 	
-	bool HasValidRoleSelection(AIP1PlayerState* Player) const;
+	bool IsPlayerRoleValid(AIP1PlayerState* PlayerState) const;
 	
 	// Role limits and counts
 	int32 GetRoleLimit(EIP1Role Role) const;

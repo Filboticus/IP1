@@ -50,6 +50,9 @@ public:
 		return Squads;
 	}
 	
+	// Does the Player belong to a Valid Squad
+	bool IsPlayerInValidSquad(const AIP1PlayerState* PlayerState) const;
+	
 	// UI 
 	TArray<FIP1SquadSummary> BuildSquadSummaries() const;
 

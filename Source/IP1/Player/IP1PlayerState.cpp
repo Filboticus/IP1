@@ -104,6 +104,39 @@ void AIP1PlayerState::SetSelectedSpawnPointID(int32 NewSpawnPointID)
 	OnSelectedSpawnPointChanged.Broadcast(SelectedSpawnPointID);
 }
 
+EIP1DeploymentState AIP1PlayerState::GetDeploymentState() const
+{
+		return DeploymentState;
+}
+
+void AIP1PlayerState::SetDeploymentState(EIP1DeploymentState NewDeploymentState)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	if (DeploymentState == NewDeploymentState)
+	{
+		return;
+	}
+
+	DeploymentState = NewDeploymentState;
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[SERVER][PlayerState] Player=%s, DeploymentState=%s"),
+		*GetPlayerName(),
+		*UEnum::GetValueAsString(DeploymentState));
+
+	OnDeploymentStateChanged.Broadcast(
+		DeploymentState);
+}
+
+bool AIP1PlayerState::IsQueuedForDeployment() const
+{
+		return DeploymentState == EIP1DeploymentState::Queued;
+}
+
 void AIP1PlayerState::OnRep_SelectedRole()
 {
 	UE_LOG(
@@ -129,6 +162,16 @@ void AIP1PlayerState::OnRep_SelectedSpawnPointID()
 
 	OnSelectedSpawnPointChanged.Broadcast(
 		SelectedSpawnPointID);
+}
+
+void AIP1PlayerState::OnRep_DeploymentState()
+{
+	UE_LOG(LogTemp, Log,
+		TEXT("[CLIENT][PlayerState] DeploymentState replicated: %s"),
+		*UEnum::GetValueAsString(DeploymentState));
+
+	OnDeploymentStateChanged.Broadcast(
+		DeploymentState);
 }
 
 int32 AIP1PlayerState::GetSquadId() const
@@ -222,5 +265,6 @@ void AIP1PlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AIP1PlayerState, bIsSquadLeader);
 	DOREPLIFETIME(AIP1PlayerState, SelectedRole);
 	DOREPLIFETIME(AIP1PlayerState, SelectedSpawnPointID);
+	DOREPLIFETIME(AIP1PlayerState, DeploymentState);
 }
 

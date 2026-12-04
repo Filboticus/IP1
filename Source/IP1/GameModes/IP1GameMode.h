@@ -61,6 +61,12 @@ public:
 	// ----------------------------------------
 	
 	void HandleSpawnPointSelection(AIP1PlayerController* PlayerController, int32 RequestedSpawnPointID);
+	
+	// ----------------------------------------
+	// Deployment
+	// ----------------------------------------
+
+	bool DeployPlayer(AIP1PlayerController* PlayerController);
 
 	
 protected:
@@ -87,6 +93,9 @@ protected:
 
 	// Recalculates the number of players on each team.
 	void UpdateTeamCounts();
+	
+	void RefreshPlayerDeploymentQueue(
+	AIP1PlayerController* PlayerController);
 	
 	
 

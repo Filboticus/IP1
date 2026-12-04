@@ -67,7 +67,19 @@ void AIP1GameState::BeginPlay()
 	if (IsValid(SpawnManager))
 	{
 		SpawnManager->RefreshSpawnPointSummaries();
+		
+		RefreshSpawnWaveTimerState();
 	}
+}
+
+void AIP1GameState::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (HasAuthority() && IsValid(SpawnManager))
+	{
+		SpawnManager->StopSpawnWaveTimer();
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 bool AIP1GameState::AreGameplayManagersInitialized() const
@@ -86,6 +98,9 @@ void AIP1GameState::SetMatchPhase(EIP1MatchPhase NewPhase)
 
 	// RepNotify runs automatically on clients when the replicated value changes, not on the server.
 	OnRep_MatchPhase();
+	
+	// Update the spawn wave timer.
+	RefreshSpawnWaveTimerState();
 
 	ForceNetUpdate();
 }
@@ -206,6 +221,81 @@ void AIP1GameState::PublishSpawnPointSummaries(const TArray<FIP1SpawnPointSummar
 	ForceNetUpdate();
 }
 
+double AIP1GameState::GetNextSpawnWaveTime() const
+{
+		return NextSpawnWaveTime;
+}
+
+float AIP1GameState::GetTimeUntilNextSpawnWave() const
+{
+	if (!IsSpawnWaveActive())
+	{
+		return 0.0f;
+	}
+
+	const double ServerTime =
+		GetServerWorldTimeSeconds();
+
+	const double RemainingTime =
+		NextSpawnWaveTime - ServerTime;
+
+	return static_cast<float>(
+		FMath::Max(0.0, RemainingTime));
+}
+
+bool AIP1GameState::IsSpawnWaveActive() const
+{
+		return NextSpawnWaveTime > 0.0;
+}
+
+void AIP1GameState::SetNextSpawnWaveTime(double NewSpawnWaveTime)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	if (NextSpawnWaveTime == NewSpawnWaveTime)
+	{
+		return;
+	}
+
+	NextSpawnWaveTime = NewSpawnWaveTime;
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[SERVER][GameState] NextSpawnWaveTime=%.2f"),
+		NextSpawnWaveTime);
+
+	ForceNetUpdate();
+
+	OnSpawnWaveTimeChanged.Broadcast();
+}
+
+void AIP1GameState::RefreshSpawnWaveTimerState()
+{
+	if (!HasAuthority() ||
+		!IsValid(SpawnManager))
+	{
+		return;
+	}
+
+	const EIP1MatchPhase CurrentPhase =
+		GetMatchPhase();
+
+	const bool bAllowsDeployment = CurrentPhase == EIP1MatchPhase::InProgress;
+
+	if (bAllowsDeployment)
+	{
+		SpawnManager->StartSpawnWaveTimer();
+	}
+	else
+	{
+		SpawnManager->StopSpawnWaveTimer();
+
+		SpawnManager->RefreshAllQueuedPlayers();
+	}
+}
+
 TArray<FIP1SpawnPointSummary> AIP1GameState::GetSpawnPointSummaries() const
 {
 	return SpawnPointSummaries;
@@ -229,6 +319,15 @@ void AIP1GameState::OnRep_SpawnPointSummaries()
 		SpawnPointSummaries.Num());
 	
 	OnSpawnPointSummariesChanged.Broadcast();
+}
+
+void AIP1GameState::OnRep_NextSpawnWaveTime()
+{
+	UE_LOG(LogTemp, Log,
+		TEXT("[CLIENT][GameState] NextSpawnWaveTime replicated: %.2f"),
+		NextSpawnWaveTime);
+
+	OnSpawnWaveTimeChanged.Broadcast();
 }
 
 void AIP1GameState::OnRep_MatchPhase()
@@ -285,4 +384,5 @@ void AIP1GameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AIP1GameState, ReplicatedSquads);
 	DOREPLIFETIME(AIP1GameState, SquadSummaries);
 	DOREPLIFETIME(AIP1GameState, SpawnPointSummaries);
+	DOREPLIFETIME(AIP1GameState, NextSpawnWaveTime);
 }

@@ -83,6 +83,12 @@ void AIP1PlayerController::Client_ShowDeploymentScreen_Implementation()
 	ShowDeploymentScreen();
 }
 
+void AIP1PlayerController::Client_DeploymentScreenComplete_Implementation()
+{
+	// Close the existing deployment screen UI.
+	HideDeploymentScreen();
+}
+
 void AIP1PlayerController::SelectAllies()
 {
 	Server_RequestTeamSelection(EIP1Team::Allies);
@@ -221,6 +227,25 @@ void AIP1PlayerController::ClientSpawnPointSelectionRejected_Implementation()
 		TEXT("[CLIENT][PlayerController] Spawn point selection rejected."));
 
 	BP_OnSpawnPointSelectionRejected();
+}
+
+void AIP1PlayerController::ClientDeploymentSucceeded_Implementation()
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[LOCAL][PlayerController] Deployment succeeded."));
+
+	HideDeploymentScreen();
+
+	FInputModeGameOnly InputMode;
+
+	SetInputMode(InputMode);
+
+	SetShowMouseCursor(false);
 }
 
 void AIP1PlayerController::BeginPlay()
@@ -425,6 +450,8 @@ void AIP1PlayerController::HideDeploymentScreen()
 	if (IsValid(DeploymentWidget))
 	{
 		DeploymentWidget->RemoveFromParent();
+		
+		DeploymentWidget = nullptr;
 	}
 	
 	// Restore gameplay input.

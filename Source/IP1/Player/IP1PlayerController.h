@@ -51,6 +51,9 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_ShowDeploymentScreen();
 	
+	UFUNCTION(Client, Reliable)
+	void Client_DeploymentScreenComplete();
+	
 	// Called by the UI when a player chooses a team.
 	UFUNCTION(Server, Reliable)
 	void Server_RequestTeamSelection(EIP1Team TeamID);
@@ -99,9 +102,15 @@ public:
 	
 	UFUNCTION(BlueprintImplementableEvent, Category = "Spawn")
 	void BP_OnSpawnPointSelectionRejected();
+	
+	// ----------------------------------------
+	// Deployment Client Notifications
+	// ----------------------------------------
+
+	UFUNCTION(Client, Reliable)
+	void ClientDeploymentSucceeded();
 
 protected:
-
 	virtual void BeginPlay() override;
 	
 	UFUNCTION(BlueprintCallable, Category = "Team Selection")
@@ -114,13 +123,13 @@ protected:
 	 *** Deployment ***
 	 */
 	
-public:
 	UFUNCTION(BlueprintCallable, Category = "Deployment")
 	void ShowDeploymentScreen();
 	
 	UFUNCTION(BlueprintCallable, Category = "Deployment")
 	void HideDeploymentScreen();
 	
+public:
 	UFUNCTION(BlueprintPure, Category = "Deployment")
 	bool IsDeploymentScreenOpen() const;
 	

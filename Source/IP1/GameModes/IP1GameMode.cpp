@@ -17,6 +17,8 @@
 #include "IP1/Squad/IP1RoleManager.h"
 #include "IP1/Squad/IP1SquadManager.h"
 #include "IP1/SPAWN/IP1SpawnManager.h"
+#include "IP1/Spawn/IP1DeploymentTypes.h"
+#include "GameFramework/SpectatorPawn.h"
 #include "Kismet/GameplayStatics.h"
 
 
@@ -133,6 +135,27 @@ void AIP1GameMode::Logout(AController* Exiting)
 		if(IP1State)
 		{
 			RemovePlayerFromTeam(IP1State);
+		}
+	}
+	
+	AIP1PlayerController* PC =
+	   Cast<AIP1PlayerController>(Exiting);
+
+	if (IsValid(PC))
+	{
+		AIP1GameState* GS =
+			GetGameState<AIP1GameState>();
+
+		if (IsValid(GS))
+		{
+			UIP1SpawnManager* SpawnManager =
+				GS->GetSpawnManager();
+
+			if (IsValid(SpawnManager))
+			{
+				SpawnManager->
+					RemovePlayerFromDeploymentQueue(PC);
+			}
 		}
 	}
 	
@@ -258,10 +281,191 @@ void AIP1GameMode::HandleSpawnPointSelection(AIP1PlayerController* PlayerControl
 		return;
 	}
 	
+	// Refresh deployment queue after successful selection.
+	RefreshPlayerDeploymentQueue(PlayerController);
+	
 	UE_LOG(LogTemp, Log,
 		TEXT("[SERVER][GameMode] Spawn point selection approved. Player=%s, SpawnPointID=%d."),
 		*PS->GetPlayerName(),
 		RequestedSpawnPointID);
+	
+	// ----------------------------------------
+	// TEMP: Test Deployment Validation
+	// ----------------------------------------
+
+	const EIP1DeploymentValidationResult DeploymentResult =
+		SpawnManager->ValidatePlayerDeployment(
+			PlayerController);
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[SERVER][GameMode] Deployment validation: %s"),
+		*UEnum::GetValueAsString(DeploymentResult));
+}
+
+bool AIP1GameMode::DeployPlayer(AIP1PlayerController* PlayerController)
+{
+	// ----------------------------------------
+	// Validate authority and controller
+	// ----------------------------------------
+	
+	 if (!HasAuthority() ||
+        !IsValid(PlayerController))
+    {
+        return false;
+    }
+
+    AIP1PlayerState* PS =
+        PlayerController->GetPlayerState<AIP1PlayerState>();
+
+    if (!IsValid(PS))
+    {
+        return false;
+    }
+
+    // ----------------------------------------
+    // Retrieve SpawnManager
+    // ----------------------------------------
+
+    AIP1GameState* GS =
+        GetGameState<AIP1GameState>();
+
+    if (!IsValid(GS))
+    {
+        return false;
+    }
+
+    UIP1SpawnManager* SpawnManager =
+        GS->GetSpawnManager();
+
+    if (!IsValid(SpawnManager))
+    {
+        return false;
+    }
+
+    // ----------------------------------------
+    // Verify deployment queue membership
+    // ----------------------------------------
+
+    if (!SpawnManager->IsPlayerQueuedForDeployment(
+            PlayerController))
+    {
+        return false;
+    }
+
+    if (PS->GetDeploymentState() !=
+        EIP1DeploymentState::Queued)
+    {
+        return false;
+    }
+
+    // ----------------------------------------
+    // Revalidate deployment requirements
+    // ----------------------------------------
+
+    const EIP1DeploymentValidationResult Result =
+        SpawnManager->ValidatePlayerDeployment(
+            PlayerController);
+
+    if (Result !=
+        EIP1DeploymentValidationResult::Success)
+    {
+        SpawnManager->RemovePlayerFromDeploymentQueue(
+            PlayerController);
+
+        return false;
+    }
+
+    // ----------------------------------------
+    // Resolve selected spawn point
+    // ----------------------------------------
+
+    const int32 SpawnPointID =
+        PS->GetSelectedSpawnPointID();
+
+    AIP1PlayerStart* PlayerStart =
+        SpawnManager->FindSpawnPointByID(
+            SpawnPointID);
+
+    if (!IsValid(PlayerStart))
+    {
+        SpawnManager->RemovePlayerFromDeploymentQueue(
+            PlayerController);
+
+        return false;
+    }
+
+    // ----------------------------------------
+    // Prevent spawning over an existing pawn
+    // ----------------------------------------
+
+    if (IsValid(PlayerController->GetPawn()))
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("[SERVER][GameMode] Deployment blocked. Player already possesses a pawn."));
+
+        return false;
+    }
+
+    // ----------------------------------------
+    // Begin deployment
+    // ----------------------------------------
+
+    PS->SetDeploymentState(
+        EIP1DeploymentState::Deploying);
+
+    UE_LOG(LogTemp, Log,
+        TEXT("[SERVER][GameMode] Deploying player=%s, SpawnPointID=%d"),
+        *PS->GetPlayerName(),
+        SpawnPointID);
+
+    // ----------------------------------------
+    // Spawn player
+    // ----------------------------------------
+
+    RestartPlayerAtPlayerStart(
+        PlayerController,
+        PlayerStart);
+
+    // ----------------------------------------
+    // Verify successful spawning
+    // ----------------------------------------
+
+    AIP1Character* SpawnedCharacter =
+        Cast<AIP1Character>(
+            PlayerController->GetPawn());
+
+    if (!IsValid(SpawnedCharacter))
+    {
+        PS->SetDeploymentState(
+            EIP1DeploymentState::Queued);
+
+        UE_LOG(LogTemp, Warning,
+            TEXT("[SERVER][GameMode] Deployment failed. Player=%s"),
+            *PS->GetPlayerName());
+
+        return false;
+    }
+
+    // ----------------------------------------
+    // Finalize successful deployment
+    // ----------------------------------------
+
+    PS->SetDeploymentState(
+        EIP1DeploymentState::Deployed);
+
+    SpawnManager->RemovePlayerFromDeploymentQueue(
+        PlayerController);
+
+    // Notify owning client.
+
+    PlayerController->ClientDeploymentSucceeded();
+
+    UE_LOG(LogTemp, Log,
+        TEXT("[SERVER][GameMode] Deployment successful. Player=%s, SpawnPointID=%d"),
+        *PS->GetPlayerName(),
+        SpawnPointID);
+
+    return true;
 }
 
 void AIP1GameMode::BeginWarmup()
@@ -527,6 +731,34 @@ void AIP1GameMode::UpdateTeamCounts()
 	UE_LOG(LogTemp, Log, TEXT("UpdateTeamCounts(): Team Counts Update - Allies: %d | Axis: %d"), AlliedPlayerCount, AxisPlayerCount);
 }
 
+void AIP1GameMode::RefreshPlayerDeploymentQueue(AIP1PlayerController* PlayerController)
+{
+	if (!HasAuthority() ||
+		!IsValid(PlayerController))
+	{
+		return;
+	}
+
+	AIP1GameState* GS =
+		GetGameState<AIP1GameState>();
+
+	if (!IsValid(GS))
+	{
+		return;
+	}
+
+	UIP1SpawnManager* SpawnManager =
+		GS->GetSpawnManager();
+
+	if (!IsValid(SpawnManager))
+	{
+		return;
+	}
+
+	SpawnManager->RefreshPlayerDeploymentQueue(
+		PlayerController);
+}
+
 void AIP1GameMode::HandleTeamSelection(AIP1PlayerController* PlayerController, EIP1Team RequestedTeamID)
 {
 	if (!HasAuthority() || !IsValid(PlayerController))
@@ -575,9 +807,8 @@ void AIP1GameMode::HandleTeamSelection(AIP1PlayerController* PlayerController, E
 		*PS->GetPlayerName(),
 		static_cast<int32>(PS->GetTeam()));
 	
-	// Spawn the player now that they have a valid team.
-	// ToDo: Move Spawning to somewhere else.
-	//RestartPlayer(PlayerController);
+	// Refresh deployment queue after successful selection.
+	RefreshPlayerDeploymentQueue(PlayerController);
 
 	// Notify the owning client that team selection is complete.
 	// Close selection UI. 
@@ -595,104 +826,27 @@ void AIP1GameMode::HandleStartingNewPlayer_Implementation(APlayerController* New
 
 void AIP1GameMode::RestartPlayer(AController* NewPlayer)
 {
-	if (!HasAuthority())
+	if (!HasAuthority() ||
+		!IsValid(NewPlayer))
 	{
 		return;
 	}
-	
-	if (!IsValid(NewPlayer))
+
+	AIP1PlayerController* PC =
+		Cast<AIP1PlayerController>(NewPlayer);
+
+	if (IsValid(PC))
 	{
-		UE_LOG(LogTemp, Error,
-			TEXT("RestartPlayer: Controller is invalid."));
+		UE_LOG(LogTemp, Verbose,
+			TEXT("[SERVER][GameMode] Automatic RestartPlayer blocked. Player must deploy through spawn wave."));
+
 		return;
 	}
 
-	AIP1PlayerState* PS =
-		NewPlayer->GetPlayerState<AIP1PlayerState>();
-
-	if (!IsValid(PS))
-	{
-		UE_LOG(LogTemp, Error,
-			TEXT("RestartPlayer BLOCKED: PlayerState is invalid."));
-		return;
-	}
-	
-	// ----------------------------------------
-	// Requirement 1: Valid Team
-	// ----------------------------------------
-	
-	const EIP1Team Team = PS->GetTeam();
-
-	if (Team == EIP1Team::None)
-	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("RestartPlayer BLOCKED: %s has not selected a team."),
-			*PS->GetPlayerName());
-		return;
-	}
-	
-	// ToDo:
-	// Validate the player's selected Squad
-	// ----------------------------------------
-	// Requirement 2: Valid Squad
-	// ----------------------------------------
-	
-	/* if (!IsPlayerInValidSquad(PS))
-	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("RestartPlayer BLOCKED: %s has no valid squad."),
-			*PS->GetPlayerName());
-		return;
-	} */
-	
-	// ----------------------------------------
-	// Requirement 3: Valid Role
-	// ----------------------------------------
-	
-	const EIP1Role SelectedRole =
-		PS->GetSelectedRole();
-
-	if (SelectedRole == EIP1Role::None)
-	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("RestartPlayer BLOCKED: %s has no selected role."),
-			*PS->GetPlayerName());
-		return;
-	}
-	
-	// ----------------------------------------
-	// Requirement 4: Valid Spawn Point
-	// ----------------------------------------
-
-	// TODO:
-	// Validate the player's selected spawn point.
-	//
-	// Example:
-	//
-	// if (!IsSpawnPointValidForPlayer(PS))
-	// {
-	//     UE_LOG(LogTemp, Warning,
-	//         TEXT("RestartPlayer BLOCKED: Invalid spawn point."));
-	//     return;
-	// }
-
-	// ----------------------------------------
-	// All requirements passed
-	// ----------------------------------------
-
-	
-	UE_LOG(LogTemp, Warning,
-		TEXT("RestartPlayer: APPROVED Calling Super | Controller=%s | Team=%d | ExistingPawn=%s"),
-		*GetNameSafe(NewPlayer),
-		static_cast<uint8>(Team),
-		*GetNameSafe(NewPlayer->GetPawn()));
+	// Preserve normal behavior for other
+	// controller types, such as future AI.
 
 	Super::RestartPlayer(NewPlayer);
-
-	UE_LOG(LogTemp, Warning,
-		TEXT("RestartPlayer: After Super | Controller=%s | Pawn=%s"),
-		*GetNameSafe(NewPlayer),
-		*GetNameSafe(NewPlayer->GetPawn()));
 }
 
 void AIP1GameMode::HandleRoleSelection(AIP1PlayerController* PlayerController, EIP1Role RequestedRole)
@@ -756,6 +910,9 @@ void AIP1GameMode::HandleRoleSelection(AIP1PlayerController* PlayerController, E
 		PlayerController->ClientRoleSelectionRejected();
 		return;
 	}
+	
+	// Refresh deployment queue after successful selection.
+	RefreshPlayerDeploymentQueue(PlayerController);
 	
 	UE_LOG(LogTemp, Log,
 		TEXT("GameMode: Role assignment successful for %s. Role: %d"),
@@ -826,6 +983,9 @@ void AIP1GameMode::HandleJoinSquad(AIP1PlayerController* PlayerController, int32
 
 		return;
 	}
+	
+	// Refresh deployment queue after successful selection.
+	RefreshPlayerDeploymentQueue(PlayerController);
 
 	UE_LOG(LogTemp, Log,
 		TEXT("GM: HandleJoinSquad() SUCCESS | Player=%s | SquadID=%d"),
@@ -882,6 +1042,9 @@ void AIP1GameMode::HandleCreateSquad(AIP1PlayerController* PlayerController)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("HandleCreateSquad FAILED | Player: %s"), *PS->GetPlayerName());
 	}
+	
+	// Refresh deployment queue after successful selection.
+	RefreshPlayerDeploymentQueue(PlayerController);
 	
 	UE_LOG(LogTemp, Log, TEXT("HandleCreateSquad SUCCESS | Player: %s"), *PS->GetPlayerName())
 }

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
 #include "IP1/GameModes/IP1TeamTypes.h"
+#include "IP1/Spawn//IP1DeploymentTypes.h"
 #include "IP1/Squad/IP1Role.h"
 #include "IP1PlayerState.generated.h"
 
@@ -17,6 +18,7 @@
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnTeamChanged, EIP1Team, NewTeam);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnSelectedRoleChanged, EIP1Role, NewRole);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnSelectedSpawnPointChanged, int32, NewSpawnPointID);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnDeploymentStateChanged, EIP1DeploymentState, NewDeploymentState);
 
 UCLASS()
 class IP1_API AIP1PlayerState : public APlayerState
@@ -59,6 +61,22 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Player|Spawn")
 	FIP1OnSelectedSpawnPointChanged OnSelectedSpawnPointChanged;
 	
+	// ----------------------------------------
+	// Deployment State
+	// ----------------------------------------
+	
+	UFUNCTION(BlueprintPure, Category = "Deployment")
+	EIP1DeploymentState GetDeploymentState() const;
+
+	
+	void SetDeploymentState(EIP1DeploymentState NewDeploymentState);
+
+	UPROPERTY(BlueprintAssignable, Category = "Deployment")
+	FIP1OnDeploymentStateChanged OnDeploymentStateChanged;
+	
+	UFUNCTION(BlueprintPure, Category = "Deployment")
+	bool IsQueuedForDeployment() const;
+
 private:
 	// ----------------------------------------
 	// Replicated Role Selection
@@ -79,8 +97,19 @@ private:
 	
 	UFUNCTION()
 	void OnRep_SelectedSpawnPointID();
+	
+	// ----------------------------------------
+	// Replicated Deployment State
+	// ----------------------------------------
+
+	UPROPERTY(ReplicatedUsing = OnRep_DeploymentState)
+	EIP1DeploymentState DeploymentState = EIP1DeploymentState::Configuring;
+
+	UFUNCTION()
+	void OnRep_DeploymentState();
 
 	// Squad membership
+
 public:
 	UPROPERTY(ReplicatedUsing = OnRep_SquadID, BlueprintReadOnly, Category = "Squad")
 	int32 SquadId = INDEX_NONE;

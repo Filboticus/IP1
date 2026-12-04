@@ -227,6 +227,48 @@ const FIP1SquadData* UIP1SquadManager::FindSquadById(int32 SquadId) const
 	return &Squads[SquadIndex];
 }
 
+bool UIP1SquadManager::IsPlayerInValidSquad(const AIP1PlayerState* PlayerState) const
+{
+	if (!IsValid(OwningGameState) ||
+		!OwningGameState->HasAuthority() ||
+		!IsValid(PlayerState))
+	{
+		return false;
+	}
+
+	const int32 SquadID = PlayerState->GetSquadId();
+
+	if (SquadID == INDEX_NONE)
+	{
+		return false;
+	}
+
+	for (const FIP1SquadData& Squad : Squads)
+	{
+		if (Squad.SquadId != SquadID)
+		{
+			continue;
+		}
+
+		if (Squad.TeamId != PlayerState->GetTeam())
+		{
+			return false;
+		}
+
+		for (const AIP1PlayerState* Member : Squad.Members)
+		{
+			if (Member == PlayerState)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	return false;
+}
+
 TArray<FIP1SquadSummary> UIP1SquadManager::BuildSquadSummaries() const
 {
 	TArray<FIP1SquadSummary> Result;

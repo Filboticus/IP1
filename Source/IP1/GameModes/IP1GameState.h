@@ -21,6 +21,7 @@ class UIP1SpawnManager;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FIP1OnSquadSummariesChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FIP1OnSpawnPointSummariesChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FIP1OnSpawnWaveTimeChanged);
 
 UCLASS()
 class IP1_API AIP1GameState : public AGameState
@@ -32,6 +33,8 @@ public:
 	AIP1GameState();
 
 	virtual void BeginPlay() override;
+	
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
 	bool AreGameplayManagersInitialized() const;
 
@@ -104,6 +107,26 @@ public:
 	
 	UPROPERTY(BlueprintAssignable, Category = "Spawns")
 	FIP1OnSpawnPointSummariesChanged OnSpawnPointSummariesChanged;
+	
+	// ----------------------------------------
+	// Spawn Wave
+	// ----------------------------------------
+
+	UFUNCTION(BlueprintPure, Category = "Spawn Wave")
+	double GetNextSpawnWaveTime() const;
+	
+	UFUNCTION(BlueprintPure, Category = "Spawn Wave")
+	float GetTimeUntilNextSpawnWave() const;
+
+	UFUNCTION(BlueprintPure, Category = "Spawn Wave")
+	bool IsSpawnWaveActive() const;
+	
+	void SetNextSpawnWaveTime(double NewSpawnWaveTime);
+
+	UPROPERTY(BlueprintAssignable, Category = "Spawn Wave")
+	FIP1OnSpawnWaveTimeChanged OnSpawnWaveTimeChanged;
+	
+	void RefreshSpawnWaveTimerState();
 
 private:
 	bool bGameplayManagersInitialized = false;
@@ -139,6 +162,16 @@ private:
 	
 	UFUNCTION()
 	void OnRep_SpawnPointSummaries();
+	
+	// ----------------------------------------
+	// Replicated Spawn Wave Data
+	// ----------------------------------------
+
+	UPROPERTY(ReplicatedUsing = OnRep_NextSpawnWaveTime)
+	double NextSpawnWaveTime = 0.0;
+
+	UFUNCTION()
+	void OnRep_NextSpawnWaveTime();
 
 protected:
 	UFUNCTION()
