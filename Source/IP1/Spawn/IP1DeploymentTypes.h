@@ -61,3 +61,28 @@ enum class EIP1DeploymentState : uint8
 	Deployed
 		UMETA(DisplayName = "Deployed"),
 };
+
+UENUM(BlueprintType)
+enum class EIP1DeploymentStatus : uint8
+{
+	Unavailable
+		UMETA(DisplayName = "Unavailable"),
+
+	SelectSquad
+		UMETA(DisplayName = "Select Squad"),
+
+	SelectRole
+		UMETA(DisplayName = "Select Role"),
+
+	SelectSpawnPoint
+		UMETA(DisplayName = "Select Spawn Point"),
+
+	Ready
+		UMETA(DisplayName = "Ready"),
+
+	Queued
+		UMETA(DisplayName = "Queued"),
+
+	Deploying
+		UMETA(DisplayName = "Deploying")
+};

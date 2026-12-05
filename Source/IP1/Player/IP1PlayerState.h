@@ -77,6 +77,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Deployment")
 	bool IsQueuedForDeployment() const;
 
+	UFUNCTION(BlueprintPure, Category = "Deployment")
+	bool IsDeploying() const;
+
 private:
 	// ----------------------------------------
 	// Replicated Role Selection

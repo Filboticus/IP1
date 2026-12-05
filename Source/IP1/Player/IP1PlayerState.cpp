@@ -132,6 +132,11 @@ void AIP1PlayerState::SetDeploymentState(EIP1DeploymentState NewDeploymentState)
 		DeploymentState);
 }
 
+bool AIP1PlayerState::IsDeploying() const
+{
+	return DeploymentState == EIP1DeploymentState::Deploying;
+}
+
 bool AIP1PlayerState::IsQueuedForDeployment() const
 {
 		return DeploymentState == EIP1DeploymentState::Queued;

@@ -132,6 +132,11 @@ EIP1MatchPhase AIP1GameState::GetMatchPhase() const
 	return MatchPhase;
 }
 
+bool AIP1GameState::IsDeploymentAllowed() const
+{
+	return MatchPhase == EIP1MatchPhase::InProgress;
+}
+
 FString AIP1GameState::GetMatchPhaseString() const
 {
 	switch (MatchPhase)

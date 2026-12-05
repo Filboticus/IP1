@@ -59,6 +59,9 @@ public:
 	EIP1MatchPhase GetMatchPhase() const;
 
 	UFUNCTION(BlueprintPure, Category = "Match")
+	bool IsDeploymentAllowed() const;
+
+	UFUNCTION(BlueprintPure, Category = "Match")
 	FString GetMatchPhaseString() const;
 	
 	// Returns the authoritative SquadManager on the server.
