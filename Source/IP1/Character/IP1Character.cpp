@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "IP1Character.h"
@@ -13,6 +13,7 @@
 #include "IP1/GameModes/IP1GameMode.h"
 #include "IP1/Player/IP1PlayerState.h"
 #include "IP1/UI/IP1TeamMarkerWidget.h"
+#include "TimerManager.h"
 
 
 DEFINE_LOG_CATEGORY(LogTemplateCharacter);
@@ -41,6 +42,7 @@ AIP1Character::AIP1Character()
 	// Create a mesh component that will be used when being viewed from a '1st person' view (when controlling this pawn)
 	Mesh1P = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("CharacterMesh1P"));
 	Mesh1P->SetOnlyOwnerSee(true);
+	Mesh1P->SetVisibility(false);
 	Mesh1P->SetupAttachment(FirstPersonCameraComponent);
 	Mesh1P->bCastDynamicShadow = false;
 	Mesh1P->CastShadow = false;
@@ -68,6 +70,9 @@ AIP1Character::AIP1Character()
 
 void AIP1Character::OnRep_IsDead()
 {
+	const AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
+	SetFirstPersonVisibility(!bIsDead && CurrentPlayerState && CurrentPlayerState->IsAlive());
+
 	if (bIsDead)
 	{
 		HandleDeath();
@@ -81,6 +86,67 @@ void AIP1Character::OnRep_IsDead()
 bool AIP1Character::IsDead() const
 {
 	return bIsDead;
+}
+
+bool AIP1Character::CanPerformGameplayActions() const
+{
+	const AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
+	return !IsDead() && !bDownedRestrictionsApplied && !(CurrentPlayerState && CurrentPlayerState->IsDowned());
+}
+
+void AIP1Character::HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState)
+{
+	SetFirstPersonVisibility(NewLifeState == EIP1PlayerLifeState::Alive && !IsDead());
+
+	// Keep downed restrictions in place until the existing death path takes over.
+	if (NewLifeState == EIP1PlayerLifeState::Dead || IsDead())
+	{
+		return;
+	}
+
+	const bool bIsDowned = NewLifeState == EIP1PlayerLifeState::Downed;
+	if (bDownedRestrictionsApplied == bIsDowned)
+	{
+		return;
+	}
+
+	bDownedRestrictionsApplied = bIsDowned;
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (bIsDowned)
+	{
+		bInputEnabledBeforeDowned = InputEnabled();
+		DisableInput(nullptr);
+		StopJumping();
+		ConsumeMovementInputVector();
+		Movement->StopMovementImmediately();
+		Movement->DisableMovement();
+
+		USkeletalMeshComponent* BodyMesh = GetMesh();
+		if (BodyMesh && BodyMesh->GetPhysicsAsset() && !BodyMesh->IsSimulatingPhysics())
+		{
+			MeshTransformBeforeDowned = BodyMesh->GetRelativeTransform();
+			MeshCollisionProfileBeforeDowned = BodyMesh->GetCollisionProfileName();
+			CapsuleCollisionBeforeDowned = GetCapsuleComponent()->GetCollisionEnabled();
+			bDownedRagdollActive = true;
+
+			GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			EnableRagdoll();
+		}
+
+		TInlineComponentArray<UIP1WeaponComponent*> Weapons(this);
+		for (UIP1WeaponComponent* Weapon : Weapons)
+		{
+			Weapon->CancelWeaponActions();
+		}
+		return;
+	}
+
+	RestoreFromDownedRagdoll();
+	Movement->SetDefaultMovementMode();
+	if (bInputEnabledBeforeDowned)
+	{
+		EnableInput(nullptr);
+	}
 }
 
 void AIP1Character::Die()
@@ -121,20 +187,54 @@ void AIP1Character::HandleDeath()
 	// Stop actor-based gameplay input on the owning player.
 	DisableInput(nullptr);
 
-	// ToDo: Play death animation or ragdoll here.
-	// 3. Configure Mesh collision and turn on Ragdoll physics
-	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	EnableRagdoll();
+}
+
+void AIP1Character::EnableRagdoll()
+{
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	if (!BodyMesh || !BodyMesh->GetPhysicsAsset() || BodyMesh->IsSimulatingPhysics())
 	{
-		// Use the built-in Ragdoll preset 
-		MeshComp->SetCollisionProfileName(TEXT("Ragdoll"));
-        
-		// Turn on physics simulation for the mesh bones
-		MeshComp->SetSimulatePhysics(true);
-		MeshComp->SetAllBodiesSimulatePhysics(true);
-        
-		// Ensure character skeletal bones wake up to fall naturally
-		MeshComp->WakeAllRigidBodies();
+		return;
 	}
+
+	// Configure skeletal mesh collision.
+	BodyMesh->SetCollisionProfileName(TEXT("Ragdoll"));
+	BodyMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+
+	// Enable ragdoll physics.
+	BodyMesh->SetSimulatePhysics(true);
+	BodyMesh->SetAllBodiesPhysicsBlendWeight(1.0f);
+	BodyMesh->WakeAllRigidBodies();
+	GetWorldTimerManager().SetTimer(
+		RagdollSleepTimerHandle, this, &AIP1Character::SleepRagdoll, 5.0f, false);
+}
+
+void AIP1Character::SleepRagdoll()
+{
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	if (IsValid(BodyMesh) && BodyMesh->IsSimulatingPhysics())
+	{
+		BodyMesh->PutAllRigidBodiesToSleep();
+	}
+}
+
+void AIP1Character::RestoreFromDownedRagdoll()
+{
+	if (!bDownedRagdollActive)
+	{
+		return;
+	}
+
+	bDownedRagdollActive = false;
+	GetWorldTimerManager().ClearTimer(RagdollSleepTimerHandle);
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	BodyMesh->SetAllBodiesSimulatePhysics(false);
+	BodyMesh->SetSimulatePhysics(false);
+	BodyMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+	BodyMesh->SetRelativeTransform(MeshTransformBeforeDowned, false, nullptr, ETeleportType::TeleportPhysics);
+	BodyMesh->SetCollisionProfileName(MeshCollisionProfileBeforeDowned);
+	GetCapsuleComponent()->SetCollisionEnabled(CapsuleCollisionBeforeDowned);
 }
 
 void AIP1Character::HandleRespawn()
@@ -172,6 +272,15 @@ void AIP1Character::SetDeathState(bool bNewIsDead)
 	ForceNetUpdate();
 }
 
+void AIP1Character::SetFirstPersonVisibility(bool bVisible)
+{
+	// First-person arms.
+	if (IsValid(Mesh1P))
+	{
+		Mesh1P->SetVisibility(bVisible, true);
+	}
+}
+
 // Called when the game starts or when spawned
 void AIP1Character::BeginPlay()
 {
@@ -201,7 +310,7 @@ void AIP1Character::Move(const FInputActionValue& Value)
 	// input is a Vector2D
 	FVector2D MovementVector = Value.Get<FVector2D>();
 
-	if (Controller != nullptr)
+	if (Controller != nullptr && CanPerformGameplayActions())
 	{
 		// add movement
 		AddMovementInput(GetActorForwardVector(), MovementVector.Y);
@@ -214,7 +323,7 @@ void AIP1Character::Look(const FInputActionValue& Value)
 	// input is a Vector2D
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 
-	if (Controller != nullptr)
+	if (Controller != nullptr && CanPerformGameplayActions())
 	{
 		// add yaw and pitch input to controller
 		AddControllerYawInput(LookAxisVector.X);
@@ -273,15 +382,22 @@ void AIP1Character::OnRep_PlayerState()
 		TEXT("ON REP PLAYER STATE | Character: %s | PlayerState: %s"),
 		*GetName(),
 		*GetNameSafe(GetPlayerState()));
+}
 
+void AIP1Character::OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerState* OldPlayerState)
+{
+	Super::OnPlayerStateChanged(NewPlayerState, OldPlayerState);
 	RefreshTeamMarkerBinding();
 }
 
 void AIP1Character::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(RagdollSleepTimerHandle);
+
 	if (IsValid(BoundPlayerState))
 	{
 		BoundPlayerState->OnTeamChanged.RemoveDynamic(this, &AIP1Character::UpdateTeamMarker);
+		BoundPlayerState->OnLifeStateChanged.RemoveDynamic(this, &AIP1Character::HandleLifeStateChanged);
 		
 		BoundPlayerState = nullptr;
 	}
@@ -292,19 +408,15 @@ void AIP1Character::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AIP1Character::RefreshTeamMarkerBinding()
 {
 	AIP1PlayerState* NewPlayerState = GetPlayerState<AIP1PlayerState>();
-
-	if (!NewPlayerState)
-	{
-		return;
-	}
 	
 	// Unbind from the previous PlayerState.
 	if (IsValid(BoundPlayerState))
 	{
 		BoundPlayerState->OnTeamChanged.RemoveDynamic(this, &AIP1Character::UpdateTeamMarker);
+		BoundPlayerState->OnLifeStateChanged.RemoveDynamic(this, &AIP1Character::HandleLifeStateChanged);
 	}
 	
-		BoundPlayerState = NewPlayerState;
+	BoundPlayerState = NewPlayerState;
 
 	// Bind to the current PlayerState.
 	if (IsValid(BoundPlayerState))
@@ -314,11 +426,13 @@ void AIP1Character::RefreshTeamMarkerBinding()
 			&AIP1Character::UpdateTeamMarker
 		);
 
-		// Initialize the marker immediately.
+		BoundPlayerState->OnLifeStateChanged.AddUniqueDynamic(this, &AIP1Character::HandleLifeStateChanged);
+		HandleLifeStateChanged(BoundPlayerState->GetLifeState());
 		UpdateTeamMarker(BoundPlayerState->GetTeam());
 	}
 	else
 	{
+		HandleLifeStateChanged(EIP1PlayerLifeState::AwaitingDeployment);
 		UpdateTeamMarker(EIP1Team::None);
 	}
 }

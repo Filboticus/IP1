@@ -14,6 +14,7 @@
 #include "CollisionQueryParams.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 #include "Kismet/GameplayStatics.h"
 
 // Sets default values for this component's properties
@@ -102,7 +103,7 @@ void UIP1WeaponComponent::Fire()
 		Character->IsLocallyControlled(),
 		Character->HasAuthority());
 
-	if (!Character->IsLocallyControlled())
+	if (!Character->IsLocallyControlled() || !Character->CanPerformGameplayActions())
 	{
 		return;
 	}
@@ -245,10 +246,8 @@ void UIP1WeaponComponent::ServerFire_Implementation(FVector_NetQuantize ClientVi
 		return;
 	}
 
-	// This can probably be included in the above if statement?
-	if(Character->IsDead())
+	if (!Character->CanPerformGameplayActions())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Character->IsDead()"));
 		return;
 	}
 
@@ -370,7 +369,7 @@ void UIP1WeaponComponent::ServerFire_Implementation(FVector_NetQuantize ClientVi
 
 void UIP1WeaponComponent::Reload()
 {
-	if (Character == nullptr || Character->GetController() == nullptr)
+	if (!Character || !Character->GetController() || !Character->CanPerformGameplayActions())
 	{
 		return;
 	}
@@ -411,8 +410,35 @@ void UIP1WeaponComponent::Reload()
 	}
 }
 
+void UIP1WeaponComponent::CancelWeaponActions()
+{
+	if (UWorld* World = GetWorld())
+	{
+		FTimerManager& TimerManager = World->GetTimerManager();
+		if (TimerManager.TimerExists(ReloadTimerHandle))
+		{
+			bCanFire = true;
+		}
+		TimerManager.ClearTimer(ReloadTimerHandle);
+		TimerManager.ClearTimer(ZoomTimerHandle);
+	}
+
+	bIsAiming = false;
+	bIsSteadyAiming = false;
+	bCanSteadyAim = false;
+	if (PlayerCamera)
+	{
+		PlayerCamera->SetFieldOfView(DefaultFOV);
+	}
+}
+
 void UIP1WeaponComponent::AimDownSights(const FInputActionInstance& Instance)
 {
+	if (!Character || !Character->CanPerformGameplayActions())
+	{
+		return;
+	}
+
 	// Get the trigger event from the instance
 	ETriggerEvent CurrentEvent = Instance.GetTriggerEvent();
 
@@ -442,7 +468,7 @@ void UIP1WeaponComponent::SteadyAim(const FInputActionInstance& Instance)
 	// Get the trigger event from the instance
 	ETriggerEvent CurrentEvent = Instance.GetTriggerEvent();
 
-	if(!bCanSteadyAim) return;
+	if (!bCanSteadyAim || !Character || !Character->CanPerformGameplayActions()) return;
 	
 	if(CurrentEvent == ETriggerEvent::Triggered)
 	{
@@ -464,7 +490,7 @@ void UIP1WeaponComponent::SteadyAim(const FInputActionInstance& Instance)
 
 void UIP1WeaponComponent::StartZoom(float ZoomedFOV)
 {
-	if (!PlayerCamera) return;
+	if (!PlayerCamera || !Character || !Character->CanPerformGameplayActions()) return;
 
 	TargetFOV = ZoomedFOV;
 
@@ -512,6 +538,15 @@ void UIP1WeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 			Subsystem->RemoveMappingContext(WeaponMappingContext);
 		}
 	}
+	
+	// Clear timers associated with this component.
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager()
+			.ClearAllTimersForObject(this);
+	}
+	
+	Super::EndPlay(EndPlayReason);
 }
 
 void UIP1WeaponComponent::ResetFireDelay()

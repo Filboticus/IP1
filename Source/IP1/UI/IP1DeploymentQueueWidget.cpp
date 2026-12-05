@@ -1,8 +1,8 @@
 ﻿// Fill out your copyright notice in the Description page of Project Settings.
 
-#include "Engine/World.h"
-#include "UIP1DeploymentQueueWidget.h"
 
+#include "IP1DeploymentQueueWidget.h"
+#include "Engine/World.h"
 #include "IP1/GameModes/IP1GameState.h"
 
 

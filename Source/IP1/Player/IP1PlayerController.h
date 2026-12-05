@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "IP1/GameModes/IP1TeamTypes.h"
+#include "IP1PlayerLifeStateTypes.h"
 #include "IP1PlayerController.generated.h"
 
 class UInputMappingContext;
 class UIP1DeploymentWidget;
+class AIP1PlayerState;
 
 /**
  * 
@@ -112,6 +114,9 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnRep_PlayerState() override;
+	virtual void OnPossess(APawn* InPawn) override;
 	
 	UFUNCTION(BlueprintCallable, Category = "Team Selection")
 	void ShowTeamSelection();
@@ -139,4 +144,20 @@ protected:
 	
 	UPROPERTY(Transient)
 	TObjectPtr<UIP1DeploymentWidget> DeploymentWidget;
+
+private:
+	void RefreshLifeStateBinding();
+	void ShowDeathScreen();
+	void HideDeathScreen();
+
+	UFUNCTION()
+	void HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState);
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Death")
+	TSubclassOf<UUserWidget> DeathScreenWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> DeathScreenWidget;
+
+	TWeakObjectPtr<AIP1PlayerState> BoundLifeStatePlayerState;
 };

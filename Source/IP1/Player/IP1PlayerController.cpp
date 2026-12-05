@@ -4,12 +4,18 @@
 #include "IP1PlayerController.h"
 #include "EnhancedInputSubsystems.h"
 #include "Blueprint/UserWidget.h"
+#include "IP1/Character/IP1Character.h"
+#include "UObject/ConstructorHelpers.h"
 #include "IP1/UI/IP1DeploymentWidget.h"
 #include "IP1/GameModes/IP1GameMode.h"
 #include "IP1PlayerState.h"
 
 AIP1PlayerController::AIP1PlayerController()
 {
+	static ConstructorHelpers::FClassFinder<UUserWidget> DeathScreenWidgetBPClass(
+		TEXT("/Game/UI/Deployment/WBP_DeathScreen"));
+	DeathScreenWidgetClass = DeathScreenWidgetBPClass.Class;
+
 	static ConstructorHelpers::FClassFinder<UUserWidget>
 	HUDWidgetBPClass(TEXT("/Game/UI/WBP_IP1HUD"));
 	
@@ -236,6 +242,13 @@ void AIP1PlayerController::ClientDeploymentSucceeded_Implementation()
 		return;
 	}
 
+	const AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
+	if (CurrentPlayerState && !CurrentPlayerState->IsAlive())
+	{
+		// The replicated Alive transition will close deployment.
+		return;
+	}
+
 	UE_LOG(LogTemp, Log,
 		TEXT("[LOCAL][PlayerController] Deployment succeeded."));
 
@@ -269,16 +282,141 @@ void AIP1PlayerController::BeginPlay()
 		UE_LOG(LogTemp,
 			Warning,
 			TEXT("HUDWidgetClass is not assigned."));
-		return;
 	}
-
-	HUDWidget = CreateWidget<UUserWidget>(this, HUDWidgetClass);
+	else
+	{
+		HUDWidget = CreateWidget<UUserWidget>(this, HUDWidgetClass);
+	}
 
 	if (HUDWidget)
 	{
 		HUDWidget->AddToViewport();
 		
 		HUDWidget->SetVisibility(ESlateVisibility::Hidden);
+	}
+
+	RefreshLifeStateBinding();
+}
+
+void AIP1PlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (AIP1PlayerState* BoundState = BoundLifeStatePlayerState.Get())
+	{
+		BoundState->OnLifeStateChanged.RemoveDynamic(this, &AIP1PlayerController::HandleLifeStateChanged);
+	}
+	BoundLifeStatePlayerState.Reset();
+
+	if (DeathScreenWidget)
+	{
+		DeathScreenWidget->RemoveFromParent();
+		DeathScreenWidget = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AIP1PlayerController::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+	if (HasActorBegunPlay())
+	{
+		RefreshLifeStateBinding();
+	}
+}
+
+void AIP1PlayerController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+	if (InPawn && GetPawn() == InPawn && InPawn->IsA<AIP1Character>())
+	{
+		if (AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>())
+		{
+			CurrentPlayerState->SetLifeState(EIP1PlayerLifeState::Alive);
+		}
+	}
+}
+
+void AIP1PlayerController::RefreshLifeStateBinding()
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	if (AIP1PlayerState* BoundState = BoundLifeStatePlayerState.Get())
+	{
+		BoundState->OnLifeStateChanged.RemoveDynamic(this, &AIP1PlayerController::HandleLifeStateChanged);
+	}
+
+	AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
+	BoundLifeStatePlayerState = CurrentPlayerState;
+	if (CurrentPlayerState)
+	{
+		CurrentPlayerState->OnLifeStateChanged.AddUniqueDynamic(this, &AIP1PlayerController::HandleLifeStateChanged);
+		HandleLifeStateChanged(CurrentPlayerState->GetLifeState());
+	}
+}
+
+void AIP1PlayerController::HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState)
+{
+	if (NewLifeState != EIP1PlayerLifeState::Downed)
+	{
+		HideDeathScreen();
+	}
+
+	if (NewLifeState == EIP1PlayerLifeState::AwaitingDeployment)
+	{
+		if (IsValid(HUDWidget))
+		{
+			HUDWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+
+		// Players without a team enter deployment through the team selection flow.
+		const AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
+		if (CurrentPlayerState && CurrentPlayerState->GetTeam() != EIP1Team::None &&
+			!IsValid(TeamSelectionWidget))
+		{
+			ShowDeploymentScreen();
+		}
+		return;
+	}
+
+	if (IsValid(DeploymentWidget))
+	{
+		HideDeploymentScreen();
+	}
+
+	if (IsValid(HUDWidget))
+	{
+		HUDWidget->SetVisibility(NewLifeState == EIP1PlayerLifeState::Alive
+			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+
+	if (NewLifeState == EIP1PlayerLifeState::Downed)
+	{
+		ShowDeathScreen();
+	}
+}
+
+void AIP1PlayerController::ShowDeathScreen()
+{
+	if (!DeathScreenWidgetClass || IsValid(DeathScreenWidget))
+	{
+		return;
+	}
+
+	DeathScreenWidget = CreateWidget<UUserWidget>(this, DeathScreenWidgetClass);
+	if (DeathScreenWidget)
+	{
+		DeathScreenWidget->AddToPlayerScreen(100);
+	}
+}
+
+void AIP1PlayerController::HideDeathScreen()
+{
+	if (IsValid(DeathScreenWidget))
+	{
+		DeathScreenWidget->RemoveFromParent();
+		DeathScreenWidget = nullptr;
 	}
 }
 

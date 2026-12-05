@@ -46,8 +46,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match")
 	float WarmupDuration = 60.0f;
 
+	// MatchDuration set to 30 minutes (1800 seconds)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match")
-	float MatchDuration = 120.0f;
+	float MatchDuration = 1800.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match")
 	float PostMatchDuration = 10.0f;

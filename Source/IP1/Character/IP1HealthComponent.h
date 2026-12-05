@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "TimerManager.h"
 #include "IP1HealthComponent.generated.h"
 
 /** ToDo:
@@ -13,7 +14,7 @@
  * CurrentHealth           Current health, replicated from the server
  * ApplyDamage()           Reduces health on the server
  * Heal()                  Restores health on the server
- * IsDead()                Checks whether healt has reached zero
+ * IsDead()                Checks whether death has been finalized
  * OnRep_CurrentHealth()   Responds to health replication on clients
 */
 
@@ -31,6 +32,7 @@ public:
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// Call on clients when CurrentHealth is replicated.
 	UFUNCTION()
@@ -67,6 +69,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Health")
 	float GetMaxHealth() const;
 
-	// Enables CurrentHealth replication.
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+private:
+	void EnterDownedState();
+	void ExitDownedState();
+	void HandleDownedTimerExpired();
+	void FinalizeDeath();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Health|Downed")
+	float DownedDuration = 30.0f;
+
+	FTimerHandle DownedTimerHandle;
+
+	UPROPERTY(Replicated)
+	bool bDeathFinalized = false;
 };

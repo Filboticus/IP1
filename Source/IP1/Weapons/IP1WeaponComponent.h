@@ -74,6 +74,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void Reload();
 
+	void CancelWeaponActions();
+
 	/** Aim Down Sights */
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void AimDownSights(const FInputActionInstance& Instance);

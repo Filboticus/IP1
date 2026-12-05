@@ -14,6 +14,7 @@ class UIP1HealthComponent;
 class UIP1WeaponComponent;
 class UWidgetComponent;
 enum class EIP1Team : uint8;
+enum class EIP1PlayerLifeState : uint8;
 struct FInputActionValue;
 
 
@@ -72,6 +73,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Death")
 	bool IsDead() const;
 
+	UFUNCTION(BlueprintPure, Category = "Player|Life State")
+	bool CanPerformGameplayActions() const;
+
 	UFUNCTION()
 	void Die();
 
@@ -83,6 +87,9 @@ public:
 
 	UFUNCTION()
 	void SetDeathState(bool bNewIsDead);
+	
+	UFUNCTION(BlueprintCallable, Category = "Character|Visuals")
+	void SetFirstPersonVisibility(bool bVisible);
 
 protected:
 	// Called when the game starts or when spawned
@@ -121,6 +128,8 @@ public:
 
 protected:
 	virtual void OnRep_PlayerState() override;
+	
+	virtual void OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerState* OldPlayerState) override;
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -129,6 +138,29 @@ protected:
 
 private:
 	void RefreshTeamMarkerBinding();
+
+	UFUNCTION()
+	void HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState);
+
+	void EnableRagdoll();
+	
+	void SleepRagdoll();
+	
+	void RestoreFromDownedRagdoll();
+	
+	FTimerHandle RagdollSleepTimerHandle;
+
+	FTransform MeshTransformBeforeDowned;
+	
+	FName MeshCollisionProfileBeforeDowned;
+	
+	ECollisionEnabled::Type CapsuleCollisionBeforeDowned = ECollisionEnabled::NoCollision;
+	
+	bool bDownedRagdollActive = false;
+
+	bool bDownedRestrictionsApplied = false;
+	
+	bool bInputEnabledBeforeDowned = false;
 
 	UFUNCTION()
 	void UpdateTeamMarker(EIP1Team NewTeam);

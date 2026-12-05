@@ -2,6 +2,8 @@
 
 
 #include "IP1PlayerState.h"
+#include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 
 AIP1PlayerState::AIP1PlayerState()
@@ -142,6 +144,85 @@ bool AIP1PlayerState::IsQueuedForDeployment() const
 		return DeploymentState == EIP1DeploymentState::Queued;
 }
 
+EIP1PlayerLifeState AIP1PlayerState::GetLifeState() const
+{
+	return LifeState;
+}
+
+void AIP1PlayerState::SetLifeState(EIP1PlayerLifeState NewLifeState, float NewDownedEndTime)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	const bool bLifeStateChanged = LifeState != NewLifeState;
+	const float EndTime = NewLifeState == EIP1PlayerLifeState::Downed ? NewDownedEndTime : 0.0f;
+	if (!bLifeStateChanged && DownedEndTime == EndTime)
+	{
+		return;
+	}
+
+	LifeState = NewLifeState;
+	DownedEndTime = EndTime;
+
+	if (bLifeStateChanged)
+	{
+		OnRep_LifeState();
+	}
+
+	ForceNetUpdate();
+}
+
+void AIP1PlayerState::OnRep_LifeState()
+{
+	OnLifeStateChanged.Broadcast(LifeState);
+}
+
+bool AIP1PlayerState::IsAlive() const
+{
+	return LifeState == EIP1PlayerLifeState::Alive;
+}
+
+bool AIP1PlayerState::IsDowned() const
+{
+	return LifeState == EIP1PlayerLifeState::Downed;
+}
+
+bool AIP1PlayerState::IsDead() const
+{
+	return LifeState == EIP1PlayerLifeState::Dead;
+}
+
+float AIP1PlayerState::GetDownedEndTime() const
+{
+	return DownedEndTime;
+}
+
+float AIP1PlayerState::GetRemainingDownedTime() const
+{
+	if (!IsDowned() || DownedEndTime <= 0.0f)
+	{
+		return 0.0f;
+	}
+
+	const UWorld* World = GetWorld();
+	
+	if (!IsValid(World))
+	{
+		return 0.0f;
+	}
+	
+	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+	
+	if (!GameState)
+	{
+		return 0.0f;
+	}
+
+	return static_cast<float>(FMath::Max(0.0, DownedEndTime - GameState->GetServerWorldTimeSeconds()));
+}
+
 void AIP1PlayerState::OnRep_SelectedRole()
 {
 	UE_LOG(
@@ -271,5 +352,7 @@ void AIP1PlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AIP1PlayerState, SelectedRole);
 	DOREPLIFETIME(AIP1PlayerState, SelectedSpawnPointID);
 	DOREPLIFETIME(AIP1PlayerState, DeploymentState);
+	DOREPLIFETIME(AIP1PlayerState, LifeState);
+	DOREPLIFETIME(AIP1PlayerState, DownedEndTime);
 }
 

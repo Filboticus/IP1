@@ -450,6 +450,13 @@ EIP1DeploymentValidationResult UIP1SpawnManager::ValidatePlayerDeployment(AIP1Pl
 	}
 	
 	// G. Validate Player Lifecycle
+
+	if (PS->GetLifeState() != EIP1PlayerLifeState::AwaitingDeployment)
+	{
+		return PS->IsAlive()
+			? EIP1DeploymentValidationResult::PlayerAlreadyAlive
+			: EIP1DeploymentValidationResult::InvalidPlayer;
+	}
 	
 	if (IsValid(
 	Cast<AIP1Character>(PlayerController->GetPawn())))

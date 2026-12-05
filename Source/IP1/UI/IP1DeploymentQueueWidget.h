@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "IP1DeploymentWidget.h"
 #include "TimerManager.h"
-#include "UIP1DeploymentQueueWidget.generated.h"
+#include "IP1DeploymentQueueWidget.generated.h"
 
 /**
  * 

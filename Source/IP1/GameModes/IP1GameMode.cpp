@@ -1052,8 +1052,52 @@ void AIP1GameMode::HandleCreateSquad(AIP1PlayerController* PlayerController)
 
 void AIP1GameMode::ScheduleRespawn(AController* Controller)
 {
-	if (!HasAuthority() || !Controller)
+	if (!HasAuthority() || !IsValid(Controller))
 	{
+		return;
+	}
+
+	if (AIP1PlayerController* PlayerController = Cast<AIP1PlayerController>(Controller))
+	{
+		AIP1Character* Corpse = PlayerController->GetPawn<AIP1Character>();
+		if (!IsValid(Corpse) || !Corpse->IsDead())
+		{
+			return;
+		}
+
+		AIP1PlayerState* State = PlayerController->GetPlayerState<AIP1PlayerState>();
+		if (IsValid(State))
+		{
+			State->SetLifeState(EIP1PlayerLifeState::Dead);
+		}
+
+		PlayerController->UnPossess();
+		if (IsValid(Corpse))
+		{
+			if (RespawnDelay > 0.0f)
+			{
+				Corpse->SetLifeSpan(RespawnDelay);
+			}
+			else
+			{
+				Corpse->Destroy();
+			}
+		}
+
+		if (IsValid(State))
+		{
+			State->SetSelectedSpawnPointID(INDEX_NONE);
+			if (AIP1GameState* CurrentGameState = GetGameState<AIP1GameState>())
+			{
+				if (UIP1SpawnManager* SpawnManager = CurrentGameState->GetSpawnManager())
+				{
+					SpawnManager->RemovePlayerFromDeploymentQueue(PlayerController);
+				}
+			}
+
+			State->SetDeploymentState(EIP1DeploymentState::Configuring);
+			State->SetLifeState(EIP1PlayerLifeState::AwaitingDeployment);
+		}
 		return;
 	}
 

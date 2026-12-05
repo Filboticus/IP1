@@ -7,6 +7,7 @@
 #include "IP1/GameModes/IP1TeamTypes.h"
 #include "IP1/Spawn//IP1DeploymentTypes.h"
 #include "IP1/Squad/IP1Role.h"
+#include "IP1PlayerLifeStateTypes.h"
 #include "IP1PlayerState.generated.h"
 
 /**
@@ -19,6 +20,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnTeamChanged, EIP1Team, NewTeam
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnSelectedRoleChanged, EIP1Role, NewRole);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnSelectedSpawnPointChanged, int32, NewSpawnPointID);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnDeploymentStateChanged, EIP1DeploymentState, NewDeploymentState);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1OnLifeStateChanged, EIP1PlayerLifeState, NewLifeState);
 
 UCLASS()
 class IP1_API AIP1PlayerState : public APlayerState
@@ -80,7 +82,40 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Deployment")
 	bool IsDeploying() const;
 
+	UFUNCTION(BlueprintPure, Category = "Player|Life State")
+	EIP1PlayerLifeState GetLifeState() const;
+
+	// Called by the server. The optional deadline uses synchronized server world time.
+	void SetLifeState(EIP1PlayerLifeState NewLifeState, float NewDownedEndTime = 0.0f);
+
+	UFUNCTION(BlueprintPure, Category = "Player|Life State")
+	bool IsAlive() const;
+
+	UFUNCTION(BlueprintPure, Category = "Player|Life State")
+	bool IsDowned() const;
+
+	UFUNCTION(BlueprintPure, Category = "Player|Life State")
+	bool IsDead() const;
+
+	UFUNCTION(BlueprintPure, Category = "Player|Life State")
+	float GetDownedEndTime() const;
+
+	UFUNCTION(BlueprintPure, Category = "Player|Life State")
+	float GetRemainingDownedTime() const;
+
+	UPROPERTY(BlueprintAssignable, Category = "Player|Life State")
+	FIP1OnLifeStateChanged OnLifeStateChanged;
+
 private:
+	UPROPERTY(ReplicatedUsing = OnRep_LifeState)
+	EIP1PlayerLifeState LifeState = EIP1PlayerLifeState::AwaitingDeployment;
+
+	UPROPERTY(Replicated)
+	float DownedEndTime = 0.0f;
+
+	UFUNCTION()
+	void OnRep_LifeState();
+
 	// ----------------------------------------
 	// Replicated Role Selection
 	// ----------------------------------------
