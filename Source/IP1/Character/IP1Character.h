@@ -10,6 +10,7 @@
 class AIP1PlayerState;
 class UInputAction;
 class UCameraComponent;
+class UIP1CharacterMovementComponent;
 class UIP1HealthComponent;
 class UIP1WeaponComponent;
 class UWidgetComponent;
@@ -25,6 +26,11 @@ class IP1_API AIP1Character : public ACharacter
 {
 	GENERATED_BODY()
 
+public:	
+	
+	// Sets default values for this character's properties
+	AIP1Character(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	
 	/** Pawn mesh: 1st person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh", meta = (AllowPrivateAccess = "true"))
 	USkeletalMeshComponent* Mesh1P;
@@ -44,11 +50,7 @@ class IP1_API AIP1Character : public ACharacter
 	/** Weapon Component */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (AllowPrivateAccess = "true"))
 	UIP1WeaponComponent* WeaponComponent;
-
-public:
-	// Sets default values for this character's properties
-	AIP1Character();
-
+	
 	/*
 	 ***** Death State *****
 	Function		Responsibility
@@ -90,6 +92,11 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Character|Visuals")
 	void SetFirstPersonVisibility(bool bVisible);
+	
+	// Component Getters
+	
+	UFUNCTION(BlueprintPure, Category = "Character|Components")
+	UIP1CharacterMovementComponent* GetIP1CharacterMovement() const;
 
 protected:
 	// Called when the game starts or when spawned

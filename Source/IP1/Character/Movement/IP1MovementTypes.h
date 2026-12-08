@@ -1,0 +1,95 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "IP1MovementTypes.generated.h"
+
+// ============================================================
+// Infantry Stance
+// ============================================================
+
+// Infantry character posture.
+
+UENUM(BlueprintType)
+enum class EIP1Stance : uint8
+{
+	Standing    UMETA(DisplayName = "Standing"),
+	Crouching   UMETA(DisplayName = "Crouching"),
+	Prone       UMETA(DisplayName = "Prone")
+};
+
+// ============================================================
+// Infantry Pace
+// ============================================================
+
+// Infantry character movement pace.
+
+UENUM(BlueprintType)
+enum class EIP1Pace : uint8
+{
+	Walking     UMETA(DisplayName = "Walking"),
+	Running     UMETA(DisplayName = "Running"),
+	Sprinting   UMETA(DisplayName = "Sprinting")
+};
+
+// ============================================================
+// Infantry Movement Settings
+// ============================================================
+
+// Infantry movement speeds
+
+USTRUCT(BlueprintType)
+struct FIP1MovementSettings
+{
+	GENERATED_BODY()
+	
+	// --------------------------------------------------------
+	// Movement Speeds
+	// --------------------------------------------------------
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float WalkSpeed = 220.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float RunSpeed = 380.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float SprintSpeed = 550.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float CrouchSpeed = 180.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float ProneSpeed = 85.0f;
+	
+	// --------------------------------------------------------
+	// Movement Dynamics
+	// --------------------------------------------------------
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Dynamics", meta = (ClampMin = "0.0"))
+	float MaxAcceleration = 1000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Dynamics", meta = (ClampMin = "0.0"))
+	float BrakingDeceleration = 1400.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Dynamics", meta = (ClampMin = "0.0"))
+	float GroundFriction = 8.0f;
+	
+	// --------------------------------------------------------
+	// Stance Collision
+	// --------------------------------------------------------
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Stance", meta = (ClampMin = "0.0", Units = "cm"))
+	float StandingCapsuleHalfHeight = 88.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Stance", meta = (ClampMin = "0.0", Units = "cm"))
+	float CrouchingCapsuleHalfHeight = 60.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Stance", meta = (ClampMin = "0.0", Units = "cm"))
+	float ProneCapsuleHalfHeight = 35.0f;
+	
+	
+};
+
+
+
+

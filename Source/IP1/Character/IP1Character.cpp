@@ -8,6 +8,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "IP1/Character/Movement/IP1CharacterMovementComponent.h"
 #include "IP1/Weapons/IP1WeaponComponent.h"
 #include "IP1/Character/IP1HealthComponent.h"
 #include "IP1/GameModes/IP1GameMode.h"
@@ -19,7 +20,8 @@
 DEFINE_LOG_CATEGORY(LogTemplateCharacter);
 
 // Sets default values
-AIP1Character::AIP1Character()
+AIP1Character::AIP1Character( const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UIP1CharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	// Tell the engine this actor should replicate data
 	bReplicates = true;
@@ -279,6 +281,11 @@ void AIP1Character::SetFirstPersonVisibility(bool bVisible)
 	{
 		Mesh1P->SetVisibility(bVisible, true);
 	}
+}
+
+UIP1CharacterMovementComponent* AIP1Character::GetIP1CharacterMovement() const
+{
+	return Cast<UIP1CharacterMovementComponent>(GetCharacterMovement());
 }
 
 // Called when the game starts or when spawned
