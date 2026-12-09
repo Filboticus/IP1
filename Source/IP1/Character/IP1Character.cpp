@@ -288,6 +288,22 @@ UIP1CharacterMovementComponent* AIP1Character::GetIP1CharacterMovement() const
 	return Cast<UIP1CharacterMovementComponent>(GetCharacterMovement());
 }
 
+void AIP1Character::StartWalking()
+{
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->SetDesiredPace(EIP1Pace::Walking);
+	}
+}
+
+void AIP1Character::StopWalking()
+{
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->SetDesiredPace(EIP1Pace::Running);
+	}
+}
+
 // Called when the game starts or when spawned
 void AIP1Character::BeginPlay()
 {
@@ -355,6 +371,11 @@ void AIP1Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 
 		// Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AIP1Character::Look);
+		
+		// Walking
+		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Started, this, &AIP1Character::StartWalking);
+		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Completed,this, &AIP1Character::StopWalking);
+		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Canceled,this, &AIP1Character::StopWalking);
 	}
 	else
 	{

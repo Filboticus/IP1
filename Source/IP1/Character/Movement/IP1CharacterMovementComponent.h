@@ -7,6 +7,7 @@
 #include "IP1MovementTypes.h"
 #include "IP1CharacterMovementComponent.generated.h"
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnPaceChanged, EIP1Pace, PreviousPace, EIP1Pace, NewPace);
 
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class IP1_API UIP1CharacterMovementComponent : public UCharacterMovementComponent
@@ -91,8 +92,37 @@ public:
 		return CurrentPace == EIP1Pace::Sprinting;
 	}
 	
+	// ============================================================
+	// Movement State Requests
+	// ============================================================
+
+	UFUNCTION(BlueprintCallable, Category = "Infantry Movement")
+	void SetDesiredPace(EIP1Pace NewPace);
+	
+	// ============================================================
+	// Movement Delegates
+	// ============================================================
+	
+	UPROPERTY(BlueprintAssignable, Category = "Infantry Movement")
+	FIP1OnPaceChanged OnPaceChanged;
+	
+	// ============================================================
+	// Network Prediction Overrides
+	// ============================================================
+
+	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
+
+	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
+	
+	// ============================================================
+	// Replication Declarations
+	// ============================================================
+	
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps)const override;
 
 protected:
+	
+	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
 	
 	// ========================================================
 	// Component Lifecycle
@@ -122,7 +152,7 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|State")
 	EIP1Stance CurrentStance = EIP1Stance::Standing;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|State")
+	UPROPERTY(ReplicatedUsing = OnRep_CurrentPace, VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|State")
 	EIP1Pace CurrentPace = EIP1Pace::Running;
 	
 	// ========================================================
@@ -134,9 +164,64 @@ protected:
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|State")
 	EIP1Pace DesiredPace = EIP1Pace::Running;
+	
+	// ============================================================
+	// Movement State Requests
+	// ============================================================
+	
+	void SetCurrentPace(EIP1Pace NewPace);
+
+	void ResolveMovementPace();
+
+	bool CanUsePace(EIP1Pace RequestedPace) const;
+	
+	// ============================================================
+	// Replication Declarations
+	// ============================================================
+	
+	UFUNCTION()
+	void OnRep_CurrentPace(EIP1Pace PreviousPace);
 
 public:
 	// Called every frame
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
 	                           FActorComponentTickFunction* ThisTickFunction) override;
+};
+
+// ============================================================
+// Saved Move
+// ============================================================
+
+class FSavedMove_IP1 : public FSavedMove_Character
+{
+public:
+
+	using Super = FSavedMove_Character;
+
+	uint8 bSavedWantsToWalk : 1;
+
+	virtual void Clear() override;
+
+	virtual uint8 GetCompressedFlags() const override;
+
+	virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const override;
+
+	virtual void SetMoveFor(ACharacter* InCharacter, float InDeltaTime, const FVector& NewAccel, FNetworkPredictionData_Client_Character& ClientData) override;
+
+	virtual void PrepMoveFor(ACharacter* InCharacter) override;
+};
+
+// ============================================================
+// Client Movement Prediction
+// ============================================================
+
+class FNetworkPredictionData_Client_IP1 : public FNetworkPredictionData_Client_Character
+{
+public:
+
+	using Super = FNetworkPredictionData_Client_Character;
+
+	explicit FNetworkPredictionData_Client_IP1(const UCharacterMovementComponent& ClientMovement);
+
+	virtual FSavedMovePtr AllocateNewMove() override;
 };

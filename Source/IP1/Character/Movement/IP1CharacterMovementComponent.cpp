@@ -3,6 +3,9 @@
 
 #include "IP1CharacterMovementComponent.h"
 
+#include "GameFramework/Character.h"
+#include "Net/UnrealNetwork.h"
+
 // ============================================================
 // Constructor
 // ============================================================
@@ -10,6 +13,9 @@
 // Sets default values for this component's properties
 UIP1CharacterMovementComponent::UIP1CharacterMovementComponent()
 {
+	// Enable component property replication.
+	SetIsReplicatedByDefault(true);
+	
 	// Enable native crouching support.
 	GetNavAgentPropertiesRef().bCanCrouch = true;
 }
@@ -17,6 +23,51 @@ UIP1CharacterMovementComponent::UIP1CharacterMovementComponent()
 // ============================================================
 // Component Lifecycle
 // ============================================================
+
+void UIP1CharacterMovementComponent::SetDesiredPace(EIP1Pace NewPace)
+{
+	if (DesiredPace == NewPace)
+	{
+		return;
+	}
+
+	DesiredPace = NewPace;
+}
+
+FNetworkPredictionData_Client* UIP1CharacterMovementComponent::GetPredictionData_Client() const
+{
+	if (ClientPredictionData == nullptr)
+	{
+		UIP1CharacterMovementComponent* MutableThis = const_cast<UIP1CharacterMovementComponent*>(this);
+
+		MutableThis->ClientPredictionData = new FNetworkPredictionData_Client_IP1(*this);
+	}
+
+	return ClientPredictionData;
+}
+
+void UIP1CharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
+{
+	Super::UpdateFromCompressedFlags(Flags);
+	
+	const bool bWantsToWalk = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
+
+	SetDesiredPace(bWantsToWalk ? EIP1Pace::Walking : EIP1Pace::Running);
+}
+
+void UIP1CharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	
+	DOREPLIFETIME_CONDITION(UIP1CharacterMovementComponent, CurrentPace, COND_SimulatedOnly); // Using COND_SimulatedOnly prevents the replicated pace from unnecessarily overwriting the owning client's predicted movement state.
+}
+
+void UIP1CharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
+{
+	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+	
+	ResolveMovementPace();
+}
 
 // Called when the game starts
 void UIP1CharacterMovementComponent::BeginPlay()
@@ -119,7 +170,69 @@ float UIP1CharacterMovementComponent::GetMaxSpeed() const
 	}
 }
 
+void UIP1CharacterMovementComponent::SetCurrentPace(EIP1Pace NewPace)
+{
+	if (CurrentPace == NewPace)
+	{
+		return;
+	}
 
+	const EIP1Pace PreviousPace = CurrentPace;
+	
+	CurrentPace = NewPace;
+	
+	OnPaceChanged.Broadcast(PreviousPace, CurrentPace);
+	
+	const AActor* Owner = GetOwner();
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[%s][MovementComponent] Owner=%s, Pace=%s -> %s"),
+		Owner && Owner->HasAuthority()
+			? TEXT("AUTHORITY")
+			: TEXT("CLIENT"),
+		*GetNameSafe(Owner),
+		*UEnum::GetValueAsString(PreviousPace),
+		*UEnum::GetValueAsString(CurrentPace));
+}
+
+void UIP1CharacterMovementComponent::ResolveMovementPace()
+{
+	EIP1Pace ResolvedPace = DesiredPace;
+
+	if (!CanUsePace(ResolvedPace))
+	{
+		ResolvedPace = CanUsePace(EIP1Pace::Running)
+			? EIP1Pace::Running
+			: EIP1Pace::Walking;
+	}
+
+	SetCurrentPace(ResolvedPace);
+}
+
+bool UIP1CharacterMovementComponent::CanUsePace(EIP1Pace RequestedPace) const
+{
+	switch (RequestedPace)
+	{
+	case EIP1Pace::Walking:
+		return true;
+
+	case EIP1Pace::Running:
+		return CurrentStance == EIP1Stance::Standing
+			&& !IsCrouching();
+
+	case EIP1Pace::Sprinting:
+		// Implemented in Step 04.
+		return false;
+
+	default:
+		return false;
+	}
+}
+
+void UIP1CharacterMovementComponent::OnRep_CurrentPace(EIP1Pace PreviousPace)
+{
+	OnPaceChanged.Broadcast(PreviousPace, CurrentPace);
+}
 
 // Called every frame
 void UIP1CharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
@@ -128,5 +241,68 @@ void UIP1CharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	// ...
+}
+
+void FSavedMove_IP1::Clear()
+{
+	Super::Clear();
+	
+	bSavedWantsToWalk = false;
+}
+
+uint8 FSavedMove_IP1::GetCompressedFlags() const
+{
+	uint8 Result = Super::GetCompressedFlags();
+
+	if (bSavedWantsToWalk)
+	{
+		Result |= FLAG_Custom_0;
+	}
+
+	return Result;
+}
+
+bool FSavedMove_IP1::CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const
+{
+	const FSavedMove_IP1* NewIP1Move = static_cast<const FSavedMove_IP1*>(NewMove.Get());
+
+	if (bSavedWantsToWalk != NewIP1Move->bSavedWantsToWalk)
+	{
+		return false;
+	}
+
+	return Super::CanCombineWith(NewMove, InCharacter, MaxDelta);
+}
+
+void FSavedMove_IP1::SetMoveFor(ACharacter* InCharacter, float InDeltaTime, const FVector& NewAccel,
+	FNetworkPredictionData_Client_Character& ClientData)
+{
+	Super::SetMoveFor(InCharacter, InDeltaTime, NewAccel, ClientData);
+
+	const UIP1CharacterMovementComponent* Movement = Cast<UIP1CharacterMovementComponent>(InCharacter->GetCharacterMovement());
+
+	bSavedWantsToWalk = Movement && Movement->GetDesiredPace() == EIP1Pace::Walking;
+}
+
+void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
+{
+	Super::PrepMoveFor(InCharacter);
+	
+	UIP1CharacterMovementComponent* Movement = Cast<UIP1CharacterMovementComponent>(InCharacter->GetCharacterMovement());
+
+	if (Movement)
+	{
+		Movement->SetDesiredPace(bSavedWantsToWalk ? EIP1Pace::Walking : EIP1Pace::Running);
+	}
+}
+
+FNetworkPredictionData_Client_IP1::FNetworkPredictionData_Client_IP1(const UCharacterMovementComponent& ClientMovement): Super(ClientMovement)
+{
+	
+}
+
+FSavedMovePtr FNetworkPredictionData_Client_IP1::AllocateNewMove()
+{
+		return FSavedMovePtr(new FSavedMove_IP1());
 }
 

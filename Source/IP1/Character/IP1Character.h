@@ -97,6 +97,19 @@ public:
 	
 	UFUNCTION(BlueprintPure, Category = "Character|Components")
 	UIP1CharacterMovementComponent* GetIP1CharacterMovement() const;
+	
+	// ============================================================
+	// Infantry Movement Input
+	// ============================================================
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
+	TObjectPtr<UInputAction> WalkAction;
+	
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StartWalking();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StopWalking();
 
 protected:
 	// Called when the game starts or when spawned
