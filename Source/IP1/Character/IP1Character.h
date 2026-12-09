@@ -108,6 +108,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
 	TObjectPtr<UInputAction> SprintAction;
 	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
+	TObjectPtr<UInputAction> CrouchAction;
+	
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void StartWalking();
 
@@ -144,6 +147,17 @@ public:
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	
+	// Camera transition properties
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera|Stance", meta = (ClampMin = "0.1"))
+	float StanceCameraInterpSpeed = 15.0f;
+
+	float StanceCameraOffsetZ = 0.0f;
+	
+	void UpdateStanceCamera(float DeltaSeconds);
+	
+	virtual bool CanJumpInternal_Implementation() const override;
 
 protected:
 	// Called when the game starts or when spawned
@@ -160,6 +174,10 @@ protected:
 	virtual void OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerState* OldPlayerState) override;
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI")
 	TObjectPtr<UWidgetComponent> TeamMarkerWidget;
@@ -173,6 +191,20 @@ protected:
 	bool bWalkInputHeld = false;
 
 	bool bSprintInputHeld = false;
+	
+	// ============================================================
+	// Stance Input
+	// ============================================================
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void ToggleCrouching();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StartCrouching();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StopCrouching();
+	
 
 private:
 	void RefreshTeamMarkerBinding();
@@ -205,4 +237,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AIP1PlayerState> BoundPlayerState = nullptr;
+	
+	virtual void Tick( float DeltaSeconds ) override;
 };

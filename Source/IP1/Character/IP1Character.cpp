@@ -334,6 +334,38 @@ void AIP1Character::ResetMovementPaceInput()
 	RefreshDesiredMovementPace();
 }
 
+void AIP1Character::UpdateStanceCamera(float DeltaSeconds)
+{
+	if (!IsLocallyControlled())
+	{
+		return;
+	}
+
+	StanceCameraOffsetZ = FMath::FInterpTo(StanceCameraOffsetZ,0.0f,DeltaSeconds, StanceCameraInterpSpeed);
+
+	if (FMath::IsNearlyZero(StanceCameraOffsetZ, 0.01f))
+	{
+		StanceCameraOffsetZ = 0.0f;
+	}
+}
+
+bool AIP1Character::CanJumpInternal_Implementation() const
+{
+	if (!Super::CanJumpInternal_Implementation())
+	{
+		return false;
+	}
+	
+	const UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
+
+	if (Movement && Movement->GetCurrentStance() != EIP1Stance::Standing)
+	{
+		return false;
+	}
+
+	return true;
+}
+
 // Called when the game starts or when spawned
 void AIP1Character::BeginPlay()
 {
@@ -411,6 +443,11 @@ void AIP1Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started,this, &AIP1Character::StartSprinting);
 		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed,this, &AIP1Character::StopSprinting);
 		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Canceled,this, &AIP1Character::StopSprinting);
+		
+		if (CrouchAction)
+		{
+			EnhancedInputComponent->BindAction(CrouchAction, ETriggerEvent::Started, this, &AIP1Character::ToggleCrouching);
+		}
 	}
 	else
 	{
@@ -468,6 +505,46 @@ void AIP1Character::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AIP1Character::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	
+	if (IsLocallyControlled())
+	{
+		StanceCameraOffsetZ += ScaledHalfHeightAdjust;
+	}
+	
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->SynchronizeMovementStance();
+	}
+	
+	UE_LOG(LogTemp, Log,
+	TEXT("[%s][Character] OnStartCrouch: HalfHeightAdjust=%.1f"),
+	HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+	HalfHeightAdjust);
+}
+
+void AIP1Character::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	
+	if (IsLocallyControlled())
+	{
+		StanceCameraOffsetZ -= ScaledHalfHeightAdjust;
+	}
+	
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->SynchronizeMovementStance();
+	}
+	
+	UE_LOG(LogTemp, Log,
+	TEXT("[%s][Character] OnEndCrouch: HalfHeightAdjust=%.1f"),
+	HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+	HalfHeightAdjust);
+}
+
 void AIP1Character::RefreshDesiredMovementPace()
 {
 	UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
@@ -488,6 +565,49 @@ void AIP1Character::RefreshDesiredMovementPace()
 	else
 	{
 		Movement->SetDesiredPace(EIP1Pace::Running);
+	}
+}
+
+void AIP1Character::ToggleCrouching()
+{
+	UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
+
+	if (!Movement)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[%s][Character] ToggleCrouching() called. DesiredStance=%s, CurrentStance=%s"),
+		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+		*UEnum::GetValueAsString(
+			Movement->GetDesiredStance()),
+		*UEnum::GetValueAsString(
+			Movement->GetCurrentStance()));
+
+	if (Movement->GetDesiredStance() == EIP1Stance::Crouching)
+	{
+		StopCrouching();
+	}
+	else
+	{
+		StartCrouching();
+	}
+}
+
+void AIP1Character::StartCrouching()
+{
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->SetDesiredStance(EIP1Stance::Crouching);
+	}
+}
+
+void AIP1Character::StopCrouching()
+{
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->SetDesiredStance(EIP1Stance::Standing);
 	}
 }
 
@@ -542,5 +662,12 @@ void AIP1Character::UpdateTeamMarker(EIP1Team NewTeam)
 	{
 		Marker->SetTeam(NewTeam);
 	}
+}
+
+void AIP1Character::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	
+	UpdateStanceCamera(DeltaSeconds);
 }
 

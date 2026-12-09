@@ -8,6 +8,7 @@
 #include "IP1CharacterMovementComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnPaceChanged, EIP1Pace, PreviousPace, EIP1Pace, NewPace);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnStanceChanged, EIP1Stance, PreviousStance, EIP1Stance, NewStance);
 
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class IP1_API UIP1CharacterMovementComponent : public UCharacterMovementComponent
@@ -17,6 +18,8 @@ class IP1_API UIP1CharacterMovementComponent : public UCharacterMovementComponen
 public:
 	// Sets default values for this component's properties
 	UIP1CharacterMovementComponent();
+	
+	void SynchronizeMovementStance();
 	
 	// ========================================================
 	// Movement Overrides
@@ -43,7 +46,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
 	EIP1Stance GetDesiredStance() const
 	{
-		return DesiredStance;
+		return bWantsToCrouch
+		? EIP1Stance::Crouching
+		: EIP1Stance::Standing;
 	}
 
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
@@ -102,12 +107,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Infantry Movement")
 	void SetDesiredPace(EIP1Pace NewPace);
 	
+	UFUNCTION(BlueprintCallable, Category = "Infantry Movement")
+	void SetDesiredStance(EIP1Stance NewStance);
+	
 	// ============================================================
 	// Movement Delegates
 	// ============================================================
 	
 	UPROPERTY(BlueprintAssignable, Category = "Infantry Movement")
 	FIP1OnPaceChanged OnPaceChanged;
+	
+	UPROPERTY(BlueprintAssignable, Category = "Infantry Movement")
+	FIP1OnStanceChanged OnStanceChanged;
 	
 	// ============================================================
 	// Network Prediction Overrides
@@ -179,6 +190,12 @@ protected:
 	void ResolveMovementPace();
 
 	bool CanUsePace(EIP1Pace RequestedPace) const;
+	
+	void SetCurrentStance(EIP1Stance NewStance);
+
+	void ResolveMovementStance();
+	
+	virtual bool CanCrouchInCurrentState() const override;
 	
 	// ============================================================
 	// Replication Declarations

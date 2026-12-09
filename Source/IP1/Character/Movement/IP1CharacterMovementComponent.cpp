@@ -20,6 +20,11 @@ UIP1CharacterMovementComponent::UIP1CharacterMovementComponent()
 	GetNavAgentPropertiesRef().bCanCrouch = true;
 }
 
+void UIP1CharacterMovementComponent::SynchronizeMovementStance()
+{
+	ResolveMovementStance();
+}
+
 // ============================================================
 // Component Lifecycle
 // ============================================================
@@ -68,6 +73,52 @@ void UIP1CharacterMovementComponent::SetDesiredPace(EIP1Pace NewPace)
 	DesiredPace = NewPace;
 }
 
+void UIP1CharacterMovementComponent::SetDesiredStance(EIP1Stance NewStance)
+{
+	if (!IsValid(CharacterOwner))
+	{
+		return;
+	}
+
+	switch (NewStance)
+	{
+	case EIP1Stance::Standing:
+
+		CharacterOwner->UnCrouch();
+		break;
+
+	case EIP1Stance::Crouching:
+
+		CharacterOwner->Crouch();
+		break;
+
+	case EIP1Stance::Prone:
+
+		// Implemented in Step 06.
+		return;
+
+	default:
+		return;
+	}
+
+	DesiredStance = bWantsToCrouch
+		? EIP1Stance::Crouching
+		: EIP1Stance::Standing;
+	
+	const AActor* Owner = GetOwner();
+	
+	UE_LOG(LogTemp, Log,
+	TEXT("[%s][MovementComponent] DesiredStance=%s, CurrentStance=%s, WantsToCrouch=%s"),
+	Owner && Owner->HasAuthority()
+		? TEXT("AUTHORITY")
+		: TEXT("CLIENT"),
+	*UEnum::GetValueAsString(DesiredStance),
+	*UEnum::GetValueAsString(CurrentStance),
+	bWantsToCrouch
+		? TEXT("True")
+		: TEXT("False"));
+}
+
 FNetworkPredictionData_Client* UIP1CharacterMovementComponent::GetPredictionData_Client() const
 {
 	if (ClientPredictionData == nullptr)
@@ -83,7 +134,11 @@ FNetworkPredictionData_Client* UIP1CharacterMovementComponent::GetPredictionData
 void UIP1CharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 {
 	Super::UpdateFromCompressedFlags(Flags);
+	
+	// Synchronize our stance request with native crouching.
+	DesiredStance = bWantsToCrouch ? EIP1Stance::Crouching : EIP1Stance::Standing;
 
+	// Decode custom movement pace flags.
 	const bool bWantsToWalk = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
 
 	const bool bWantsToSprint = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
@@ -111,8 +166,18 @@ void UIP1CharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 
 void UIP1CharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
+	// Process native crouch and uncrouch requests.
 	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
-	
+
+	// Synchronize desired stance with native movement input.
+	DesiredStance = bWantsToCrouch
+		? EIP1Stance::Crouching
+		: EIP1Stance::Standing;
+
+	// Resolve the actual physical stance.
+	ResolveMovementStance();
+
+	// Resolve movement pace after stance.
 	ResolveMovementPace();
 }
 
@@ -147,7 +212,7 @@ void UIP1CharacterMovementComponent::InitializeMovementSettings()
 
 	// Crouching Configuration
 
-	CrouchedHalfHeight = MovementSettings.CrouchingCapsuleHalfHeight;
+	SetCrouchedHalfHeight(MovementSettings.CrouchingCapsuleHalfHeight);
 	
 	const AActor* Owner = GetOwner();
 	
@@ -300,6 +365,70 @@ bool UIP1CharacterMovementComponent::CanUsePace(EIP1Pace RequestedPace) const
 	default:
 		return false;
 	}
+}
+
+void UIP1CharacterMovementComponent::SetCurrentStance(EIP1Stance NewStance)
+{
+	if (CurrentStance == NewStance)
+	{
+		return;
+	}
+
+	const EIP1Stance PreviousStance = CurrentStance;
+
+	CurrentStance = NewStance;
+	
+	OnStanceChanged.Broadcast(PreviousStance, CurrentStance);
+
+	const AActor* Owner = GetOwner();
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[%s][MovementComponent] Owner=%s, Stance=%s -> %s, DesiredStance=%s, MaxSpeed=%.1f"),
+		Owner && Owner->HasAuthority()
+			? TEXT("AUTHORITY")
+			: TEXT("CLIENT"),
+		*GetNameSafe(Owner),
+		*UEnum::GetValueAsString(PreviousStance),
+		*UEnum::GetValueAsString(CurrentStance),
+		*UEnum::GetValueAsString(DesiredStance),
+		GetMaxSpeed());
+}
+
+void UIP1CharacterMovementComponent::ResolveMovementStance()
+{
+	if (!IsValid(CharacterOwner))
+	{
+		return;
+	}
+
+	const EIP1Stance ResolvedStance =
+		IsCrouching()
+			? EIP1Stance::Crouching
+			: EIP1Stance::Standing;
+
+	SetCurrentStance(ResolvedStance);
+}
+
+bool UIP1CharacterMovementComponent::CanCrouchInCurrentState() const
+{
+	if (!Super::CanCrouchInCurrentState())
+	{
+		return false;
+	}
+
+	if (!IsValid(CharacterOwner))
+	{
+		return false;
+	}
+
+	// Only permit entering crouch while grounded.
+	// Preserve an existing crouch when falling.
+	if (!IsMovingOnGround() && !IsCrouching())
+	{
+		return false;
+	}
+
+	return true;
 }
 
 void UIP1CharacterMovementComponent::OnRep_CurrentPace(EIP1Pace PreviousPace)
