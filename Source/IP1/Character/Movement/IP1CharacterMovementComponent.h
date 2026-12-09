@@ -92,6 +92,9 @@ public:
 		return CurrentPace == EIP1Pace::Sprinting;
 	}
 	
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	bool CanSprint() const;
+	
 	// ============================================================
 	// Movement State Requests
 	// ============================================================
@@ -155,6 +158,8 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_CurrentPace, VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|State")
 	EIP1Pace CurrentPace = EIP1Pace::Running;
 	
+	bool IsMovingForward() const;
+	
 	// ========================================================
 	// Desired Movement State
 	// ========================================================
@@ -199,6 +204,8 @@ public:
 	using Super = FSavedMove_Character;
 
 	uint8 bSavedWantsToWalk : 1;
+	
+	uint8 bSavedWantsToSprint : 1;
 
 	virtual void Clear() override;
 

@@ -87,6 +87,13 @@ struct FIP1MovementSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Stance", meta = (ClampMin = "0.0", Units = "cm"))
 	float ProneCapsuleHalfHeight = 35.0f;
 	
+	// --------------------------------------------------------
+	// Sprinting Settings
+	// --------------------------------------------------------
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Sprinting", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SprintForwardDotThreshold = 0.5f;
+	
 	
 };
 

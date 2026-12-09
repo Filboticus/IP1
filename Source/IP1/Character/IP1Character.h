@@ -105,32 +105,24 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
 	TObjectPtr<UInputAction> WalkAction;
 	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
+	TObjectPtr<UInputAction> SprintAction;
+	
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void StartWalking();
 
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void StopWalking();
-
-protected:
-	// Called when the game starts or when spawned
-	virtual void BeginPlay() override;
-
-public:
-	/** Look Input Action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
-	class UInputAction* LookAction;
 	
-	// Called to bind functionality to input
-	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StartSprinting();
 
-protected:
-	/** Called for movement input */
-	void Move(const FInputActionValue& Value);
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StopSprinting();
 	
-	/** Called for looking input */
-	void Look(const FInputActionValue& Value);
-
-public:
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void ResetMovementPaceInput();
+	
 	/** Returns Mesh1P suboject */
 	USkeletalMeshComponent* GetMesh1P() const { return Mesh1P; }
 
@@ -143,10 +135,26 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Health")
 	UIP1HealthComponent* GetHealthComponent() const;
+	
+	/** Look Input Action */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	class UInputAction* LookAction;
+	
+	// Called to bind functionality to input
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
-	void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
+	// Called when the game starts or when spawned
+	virtual void BeginPlay() override;
+	
+	/** Called for movement input */
+	void Move(const FInputActionValue& Value);
+	
+	/** Called for looking input */
+	void Look(const FInputActionValue& Value);
+	
 	virtual void OnRep_PlayerState() override;
 	
 	virtual void OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerState* OldPlayerState) override;
@@ -155,6 +163,16 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI")
 	TObjectPtr<UWidgetComponent> TeamMarkerWidget;
+	
+	void RefreshDesiredMovementPace();
+	
+	// ============================================================
+	// Movement Input State
+	// ============================================================
+
+	bool bWalkInputHeld = false;
+
+	bool bSprintInputHeld = false;
 
 private:
 	void RefreshTeamMarkerBinding();

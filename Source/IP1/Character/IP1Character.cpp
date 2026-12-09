@@ -290,18 +290,48 @@ UIP1CharacterMovementComponent* AIP1Character::GetIP1CharacterMovement() const
 
 void AIP1Character::StartWalking()
 {
-	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
-	{
-		Movement->SetDesiredPace(EIP1Pace::Walking);
-	}
+	bWalkInputHeld = true;
+
+	RefreshDesiredMovementPace();
 }
 
 void AIP1Character::StopWalking()
 {
-	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
-	{
-		Movement->SetDesiredPace(EIP1Pace::Running);
-	}
+	bWalkInputHeld = false;
+
+	RefreshDesiredMovementPace();
+}
+
+void AIP1Character::StartSprinting()
+{
+	UE_LOG(LogTemp, Warning,
+		TEXT("[%s][Character] StartSprinting() called. Owner=%s"),
+		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+		*GetName());
+	
+	bSprintInputHeld = true;
+
+	RefreshDesiredMovementPace();
+}
+
+void AIP1Character::StopSprinting()
+{
+	UE_LOG(LogTemp, Warning,
+		TEXT("[%s][Character] StopSprinting() called. Owner=%s"),
+		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+		*GetName());
+	
+	bSprintInputHeld = false;
+
+	RefreshDesiredMovementPace();
+}
+
+void AIP1Character::ResetMovementPaceInput()
+{
+	bWalkInputHeld = false;
+	bSprintInputHeld = false;
+
+	RefreshDesiredMovementPace();
 }
 
 // Called when the game starts or when spawned
@@ -376,6 +406,11 @@ void AIP1Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Started, this, &AIP1Character::StartWalking);
 		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Completed,this, &AIP1Character::StopWalking);
 		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Canceled,this, &AIP1Character::StopWalking);
+		
+		// Sprinting
+		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started,this, &AIP1Character::StartSprinting);
+		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed,this, &AIP1Character::StopSprinting);
+		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Canceled,this, &AIP1Character::StopSprinting);
 	}
 	else
 	{
@@ -431,6 +466,29 @@ void AIP1Character::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	
 	Super::EndPlay(EndPlayReason);
+}
+
+void AIP1Character::RefreshDesiredMovementPace()
+{
+	UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
+
+	if (!Movement)
+	{
+		return;
+	}
+
+	if (bSprintInputHeld)
+	{
+		Movement->SetDesiredPace(EIP1Pace::Sprinting);
+	}
+	else if (bWalkInputHeld)
+	{
+		Movement->SetDesiredPace(EIP1Pace::Walking);
+	}
+	else
+	{
+		Movement->SetDesiredPace(EIP1Pace::Running);
+	}
 }
 
 void AIP1Character::RefreshTeamMarkerBinding()

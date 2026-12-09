@@ -24,6 +24,40 @@ UIP1CharacterMovementComponent::UIP1CharacterMovementComponent()
 // Component Lifecycle
 // ============================================================
 
+bool UIP1CharacterMovementComponent::CanSprint() const
+{
+	if (!IsValid(CharacterOwner))
+	{
+		return false;
+	}
+
+	// Must be standing.
+	if (CurrentStance != EIP1Stance::Standing)
+	{
+		return false;
+	}
+
+	// Respect native crouching state.
+	if (IsCrouching())
+	{
+		return false;
+	}
+
+	// Must be grounded.
+	if (!IsMovingOnGround())
+	{
+		return false;
+	}
+
+	// Must be requesting forward movement.
+	if (!IsMovingForward())
+	{
+		return false;
+	}
+
+	return true;
+}
+
 void UIP1CharacterMovementComponent::SetDesiredPace(EIP1Pace NewPace)
 {
 	if (DesiredPace == NewPace)
@@ -49,10 +83,23 @@ FNetworkPredictionData_Client* UIP1CharacterMovementComponent::GetPredictionData
 void UIP1CharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 {
 	Super::UpdateFromCompressedFlags(Flags);
-	
+
 	const bool bWantsToWalk = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
 
-	SetDesiredPace(bWantsToWalk ? EIP1Pace::Walking : EIP1Pace::Running);
+	const bool bWantsToSprint = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
+
+	if (bWantsToSprint)
+	{
+		SetDesiredPace(EIP1Pace::Sprinting);
+	}
+	else if (bWantsToWalk)
+	{
+		SetDesiredPace(EIP1Pace::Walking);
+	}
+	else
+	{
+		SetDesiredPace(EIP1Pace::Running);
+	}
 }
 
 void UIP1CharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -170,6 +217,33 @@ float UIP1CharacterMovementComponent::GetMaxSpeed() const
 	}
 }
 
+bool UIP1CharacterMovementComponent::IsMovingForward() const
+{
+	if (!CharacterOwner)
+	{
+		return false;
+	}
+
+	const FVector MovementDirection =
+		GetCurrentAcceleration().GetSafeNormal2D();
+
+	if (MovementDirection.IsNearlyZero())
+	{
+		return false;
+	}
+
+	const FVector ForwardDirection =
+		CharacterOwner->GetActorForwardVector()
+			.GetSafeNormal2D();
+
+	const float ForwardDot = FVector::DotProduct(
+		ForwardDirection,
+		MovementDirection);
+
+	return ForwardDot >=
+		MovementSettings.SprintForwardDotThreshold;
+}
+
 void UIP1CharacterMovementComponent::SetCurrentPace(EIP1Pace NewPace)
 {
 	if (CurrentPace == NewPace)
@@ -221,8 +295,7 @@ bool UIP1CharacterMovementComponent::CanUsePace(EIP1Pace RequestedPace) const
 			&& !IsCrouching();
 
 	case EIP1Pace::Sprinting:
-		// Implemented in Step 04.
-		return false;
+		return CanSprint();
 
 	default:
 		return false;
@@ -248,6 +321,7 @@ void FSavedMove_IP1::Clear()
 	Super::Clear();
 	
 	bSavedWantsToWalk = false;
+	bSavedWantsToSprint = false;
 }
 
 uint8 FSavedMove_IP1::GetCompressedFlags() const
@@ -258,6 +332,11 @@ uint8 FSavedMove_IP1::GetCompressedFlags() const
 	{
 		Result |= FLAG_Custom_0;
 	}
+	
+	if (bSavedWantsToSprint)
+	{
+		Result |= FLAG_Custom_1;
+	}
 
 	return Result;
 }
@@ -267,6 +346,11 @@ bool FSavedMove_IP1::CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* In
 	const FSavedMove_IP1* NewIP1Move = static_cast<const FSavedMove_IP1*>(NewMove.Get());
 
 	if (bSavedWantsToWalk != NewIP1Move->bSavedWantsToWalk)
+	{
+		return false;
+	}
+	
+	if (bSavedWantsToSprint != NewIP1Move->bSavedWantsToSprint)
 	{
 		return false;
 	}
@@ -282,6 +366,8 @@ void FSavedMove_IP1::SetMoveFor(ACharacter* InCharacter, float InDeltaTime, cons
 	const UIP1CharacterMovementComponent* Movement = Cast<UIP1CharacterMovementComponent>(InCharacter->GetCharacterMovement());
 
 	bSavedWantsToWalk = Movement && Movement->GetDesiredPace() == EIP1Pace::Walking;
+	
+	bSavedWantsToSprint = Movement && Movement->GetDesiredPace() == EIP1Pace::Sprinting;
 }
 
 void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
@@ -290,9 +376,22 @@ void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
 	
 	UIP1CharacterMovementComponent* Movement = Cast<UIP1CharacterMovementComponent>(InCharacter->GetCharacterMovement());
 
-	if (Movement)
+	if (!Movement)
 	{
-		Movement->SetDesiredPace(bSavedWantsToWalk ? EIP1Pace::Walking : EIP1Pace::Running);
+		return;
+	}
+	
+	if (bSavedWantsToSprint)
+	{
+		Movement->SetDesiredPace(EIP1Pace::Sprinting);
+	}
+	else if (bSavedWantsToWalk)
+	{
+		Movement->SetDesiredPace(EIP1Pace::Walking);
+	}
+	else
+	{
+		Movement->SetDesiredPace(EIP1Pace::Running);
 	}
 }
 
