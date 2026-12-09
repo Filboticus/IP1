@@ -21,6 +21,8 @@ public:
 	
 	void SynchronizeMovementStance();
 	
+	void SynchronizeReplicatedStanceCollision();
+	
 	// ========================================================
 	// Movement Overrides
 	// ========================================================
@@ -46,9 +48,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
 	EIP1Stance GetDesiredStance() const
 	{
-		return bWantsToCrouch
-		? EIP1Stance::Crouching
-		: EIP1Stance::Standing;
+		if (bWantsToProne)
+		{
+			return EIP1Stance::Prone;
+		}
+
+		if (bWantsToCrouch)
+		{
+			return EIP1Stance::Crouching;
+		}
+
+		return EIP1Stance::Standing;
 	}
 
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
@@ -61,6 +71,18 @@ public:
 	FIP1MovementSettings GetMovementSettings() const
 	{
 		return MovementSettings;
+	}
+	
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	bool WantsToProne() const
+	{
+		return bWantsToProne;
+	}
+	
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	bool IsCrouchingStance() const
+	{
+		return CurrentStance == EIP1Stance::Crouching;
 	}
 	
 	// ========================================================
@@ -76,7 +98,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
 	bool IsProne() const
 	{
-		return CurrentStance == EIP1Stance::Prone;
+		return bIsProne;
 	}
 
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
@@ -100,6 +122,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
 	bool CanSprint() const;
 	
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	bool CanProne() const;
+	
 	// ============================================================
 	// Movement State Requests
 	// ============================================================
@@ -109,6 +134,8 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Infantry Movement")
 	void SetDesiredStance(EIP1Stance NewStance);
+	
+	void SetProneRequest(bool bNewWantsToProne);
 	
 	// ============================================================
 	// Movement Delegates
@@ -163,13 +190,33 @@ protected:
 	// Current Movement State
 	// ========================================================
 	
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|State")
+	UPROPERTY(ReplicatedUsing = OnRep_CurrentStance, VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|State")
 	EIP1Stance CurrentStance = EIP1Stance::Standing;
 
 	UPROPERTY(ReplicatedUsing = OnRep_CurrentPace, VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|State")
 	EIP1Pace CurrentPace = EIP1Pace::Running;
 	
 	bool IsMovingForward() const;
+	
+	// --------------------------------------------------------
+	// Prone State
+	// --------------------------------------------------------
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly,
+		Category = "Infantry Movement|State")
+	bool bWantsToProne = false;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly,
+		Category = "Infantry Movement|State")
+	bool bIsProne = false;
+	
+	bool EnterProne();
+
+	bool ExitProne(EIP1Stance TargetStance);
+
+	bool ResizeLoweredCapsule(float TargetHalfHeight);
+
+	bool HasCapsuleHalfHeight(float TargetHalfHeight) const;
 	
 	// ========================================================
 	// Desired Movement State
@@ -197,12 +244,17 @@ protected:
 	
 	virtual bool CanCrouchInCurrentState() const override;
 	
+	void ResolveProneState();
+	
 	// ============================================================
 	// Replication Declarations
 	// ============================================================
 	
 	UFUNCTION()
 	void OnRep_CurrentPace(EIP1Pace PreviousPace);
+	
+	UFUNCTION()
+	void OnRep_CurrentStance(EIP1Stance PreviousStance);
 
 public:
 	// Called every frame
@@ -223,6 +275,8 @@ public:
 	uint8 bSavedWantsToWalk : 1;
 	
 	uint8 bSavedWantsToSprint : 1;
+	
+	uint8 bSavedWantsToProne : 1;
 
 	virtual void Clear() override;
 

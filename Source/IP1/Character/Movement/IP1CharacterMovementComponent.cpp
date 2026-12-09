@@ -5,6 +5,7 @@
 
 #include "GameFramework/Character.h"
 #include "Net/UnrealNetwork.h"
+#include "Components/CapsuleComponent.h"
 
 // ============================================================
 // Constructor
@@ -23,6 +24,50 @@ UIP1CharacterMovementComponent::UIP1CharacterMovementComponent()
 void UIP1CharacterMovementComponent::SynchronizeMovementStance()
 {
 	ResolveMovementStance();
+}
+
+void UIP1CharacterMovementComponent::SynchronizeReplicatedStanceCollision()
+{
+	if (!IsValid(CharacterOwner))
+	{
+		return;
+	}
+
+	if (CharacterOwner->GetLocalRole() !=
+		ROLE_SimulatedProxy)
+	{
+		return;
+	}
+
+	switch (CurrentStance)
+	{
+	case EIP1Stance::Standing:
+
+		SetCrouchedHalfHeight(
+			MovementSettings.CrouchingCapsuleHalfHeight);
+
+		UnCrouch(true);
+		break;
+
+	case EIP1Stance::Crouching:
+
+		SetCrouchedHalfHeight(
+			MovementSettings.CrouchingCapsuleHalfHeight);
+
+		Crouch(true);
+		break;
+
+	case EIP1Stance::Prone:
+
+		SetCrouchedHalfHeight(
+			MovementSettings.ProneCapsuleHalfHeight);
+
+		Crouch(true);
+		break;
+
+	default:
+		break;
+	}
 }
 
 // ============================================================
@@ -63,6 +108,31 @@ bool UIP1CharacterMovementComponent::CanSprint() const
 	return true;
 }
 
+bool UIP1CharacterMovementComponent::CanProne() const
+{
+	if (!IsValid(CharacterOwner))
+	{
+		return false;
+	}
+
+	if (!HasValidData())
+	{
+		return false;
+	}
+
+	if (!IsMovingOnGround())
+	{
+		return false;
+	}
+
+	if (UpdatedComponent->IsSimulatingPhysics())
+	{
+		return false;
+	}
+
+	return true;
+}
+
 void UIP1CharacterMovementComponent::SetDesiredPace(EIP1Pace NewPace)
 {
 	if (DesiredPace == NewPace)
@@ -84,39 +154,48 @@ void UIP1CharacterMovementComponent::SetDesiredStance(EIP1Stance NewStance)
 	{
 	case EIP1Stance::Standing:
 
+		bWantsToProne = false;
+		
 		CharacterOwner->UnCrouch();
 		break;
 
 	case EIP1Stance::Crouching:
+		
+		bWantsToProne = false;
 
 		CharacterOwner->Crouch();
 		break;
 
 	case EIP1Stance::Prone:
 
-		// Implemented in Step 06.
+		bWantsToProne = true;
+		
+		CharacterOwner->Crouch();
 		return;
 
 	default:
 		return;
 	}
 
-	DesiredStance = bWantsToCrouch
-		? EIP1Stance::Crouching
-		: EIP1Stance::Standing;
-	
-	const AActor* Owner = GetOwner();
+	DesiredStance = GetDesiredStance();
 	
 	UE_LOG(LogTemp, Log,
-	TEXT("[%s][MovementComponent] DesiredStance=%s, CurrentStance=%s, WantsToCrouch=%s"),
-	Owner && Owner->HasAuthority()
-		? TEXT("AUTHORITY")
-		: TEXT("CLIENT"),
-	*UEnum::GetValueAsString(DesiredStance),
-	*UEnum::GetValueAsString(CurrentStance),
-	bWantsToCrouch
-		? TEXT("True")
-		: TEXT("False"));
+	   TEXT("[%s][MovementComponent] DesiredStance=%s, CurrentStance=%s"),
+	   CharacterOwner->HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+	   *UEnum::GetValueAsString(DesiredStance),
+	   *UEnum::GetValueAsString(CurrentStance));
+}
+
+void UIP1CharacterMovementComponent::SetProneRequest(bool bNewWantsToProne)
+{
+	bWantsToProne = bNewWantsToProne;
+
+	if (bWantsToProne)
+	{
+		bWantsToCrouch = true;
+	}
+
+	DesiredStance = GetDesiredStance();
 }
 
 FNetworkPredictionData_Client* UIP1CharacterMovementComponent::GetPredictionData_Client() const
@@ -142,6 +221,10 @@ void UIP1CharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 	const bool bWantsToWalk = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
 
 	const bool bWantsToSprint = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
+	
+	const bool bRequestedProne = (Flags & FSavedMove_Character::FLAG_Custom_2) != 0;
+	
+	SetProneRequest(bRequestedProne);
 
 	if (bWantsToSprint)
 	{
@@ -162,18 +245,35 @@ void UIP1CharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	
 	DOREPLIFETIME_CONDITION(UIP1CharacterMovementComponent, CurrentPace, COND_SimulatedOnly); // Using COND_SimulatedOnly prevents the replicated pace from unnecessarily overwriting the owning client's predicted movement state.
+	DOREPLIFETIME_CONDITION(UIP1CharacterMovementComponent, CurrentStance, COND_SimulatedOnly);
 }
 
 void UIP1CharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
-	// Process native crouch and uncrouch requests.
-	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+	if (bWantsToProne || bIsProne)
+	{
+		ResolveProneState();
+	}
 
-	// Synchronize desired stance with native movement input.
-	DesiredStance = bWantsToCrouch
-		? EIP1Stance::Crouching
-		: EIP1Stance::Standing;
+	if (!bIsProne)
+	{
+		SetCrouchedHalfHeight(MovementSettings.CrouchingCapsuleHalfHeight);
 
+		// Process native crouch and uncrouch requests.
+		Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+	}
+	else
+	{
+		// Preserve the native lowered stance while prone.
+		const bool bPreviousWantsToCrouch = bWantsToCrouch;
+
+		bWantsToCrouch = true;
+
+		Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+
+		bWantsToCrouch = bPreviousWantsToCrouch;
+	}
+	
 	// Resolve the actual physical stance.
 	ResolveMovementStance();
 
@@ -242,6 +342,12 @@ float UIP1CharacterMovementComponent::GetMaxSpeed() const
 		return Super::GetMaxSpeed();
 	}
 
+	// Prone must be evaluated before native crouching.
+	if (IsProne())
+	{
+		return MovementSettings.ProneSpeed;
+	}
+	
 	// Respect Unreal's native crouching state.
 	
 	if (IsCrouching())
@@ -249,23 +355,7 @@ float UIP1CharacterMovementComponent::GetMaxSpeed() const
 		return MovementSettings.CrouchSpeed;
 	}
 	
-	// Resolve speed based on infantry stance.
-
-	switch (CurrentStance)
-	{
-	case EIP1Stance::Prone:
-		return MovementSettings.ProneSpeed;
-
-	case EIP1Stance::Crouching:
-		return MovementSettings.CrouchSpeed;
-
-	case EIP1Stance::Standing:
-	default:
-		break;
-	}
-
-	// Resolve standing movement speed based on pace.
-
+	// Resolve standing movement speed.
 	switch (CurrentPace)
 	{
 	case EIP1Pace::Walking:
@@ -307,6 +397,133 @@ bool UIP1CharacterMovementComponent::IsMovingForward() const
 
 	return ForwardDot >=
 		MovementSettings.SprintForwardDotThreshold;
+}
+
+bool UIP1CharacterMovementComponent::EnterProne()
+{
+	if (bIsProne)
+	{
+		return true;
+	}
+
+	if (!CanProne())
+	{
+		return false;
+	}
+
+	if (!ResizeLoweredCapsule(MovementSettings.ProneCapsuleHalfHeight))
+	{
+		return false;
+	}
+
+	bIsProne = true;
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[%s][MovementComponent] EnterProne succeeded"),
+		CharacterOwner->HasAuthority()
+			? TEXT("AUTHORITY")
+			: TEXT("CLIENT"));
+
+	return true;
+}
+
+bool UIP1CharacterMovementComponent::ExitProne(EIP1Stance TargetStance)
+{
+	if (!bIsProne)
+	{
+		return true;
+	}
+
+	switch (TargetStance)
+	{
+	case EIP1Stance::Standing:
+		{
+			UnCrouch(false);
+
+			// Native standing transition may be blocked.
+			if (IsCrouching())
+			{
+				return false;
+			}
+
+			break;
+		}
+
+	case EIP1Stance::Crouching:
+		{
+			if (!ResizeLoweredCapsule(MovementSettings.CrouchingCapsuleHalfHeight))
+			{
+				return false;
+			}
+
+			break;
+		}
+
+	default:
+		return false;
+	}
+
+	bIsProne = false;
+
+	SetCrouchedHalfHeight(MovementSettings.CrouchingCapsuleHalfHeight);
+
+	UE_LOG(LogTemp,Log,
+		TEXT("[%s][MovementComponent] ExitProne succeeded. TargetStance=%s"),
+		CharacterOwner->HasAuthority()
+			? TEXT("AUTHORITY")
+			: TEXT("CLIENT"),
+		*UEnum::GetValueAsString(TargetStance));
+
+	return true;
+}
+
+bool UIP1CharacterMovementComponent::ResizeLoweredCapsule(float TargetHalfHeight)
+{
+	if (!IsValid(CharacterOwner) || !HasValidData())
+	{
+		return false;
+	}
+
+	const UCapsuleComponent* Capsule =
+		CharacterOwner->GetCapsuleComponent();
+
+	if (!IsValid(Capsule))
+	{
+		return false;
+	}
+
+	TargetHalfHeight = FMath::Max(
+		TargetHalfHeight,
+		Capsule->GetUnscaledCapsuleRadius());
+
+	SetCrouchedHalfHeight(TargetHalfHeight);
+
+	// Call the movement component's immediate
+	// capsule transition, not ACharacter::Crouch().
+	Crouch(false);
+
+	return IsCrouching() &&
+		HasCapsuleHalfHeight(TargetHalfHeight);
+}
+
+bool UIP1CharacterMovementComponent::HasCapsuleHalfHeight(float TargetHalfHeight) const
+{
+	if (!IsValid(CharacterOwner))
+	{
+		return false;
+	}
+
+	const UCapsuleComponent* Capsule =
+		CharacterOwner->GetCapsuleComponent();
+
+	if (!IsValid(Capsule))
+	{
+		return false;
+	}
+	
+	const float ActualHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+
+	return FMath::IsNearlyEqual(ActualHalfHeight,TargetHalfHeight,0.1f);
 }
 
 void UIP1CharacterMovementComponent::SetCurrentPace(EIP1Pace NewPace)
@@ -381,17 +598,26 @@ void UIP1CharacterMovementComponent::SetCurrentStance(EIP1Stance NewStance)
 	OnStanceChanged.Broadcast(PreviousStance, CurrentStance);
 
 	const AActor* Owner = GetOwner();
+	
+	const UCapsuleComponent* Capsule = CharacterOwner
+		? CharacterOwner->GetCapsuleComponent()
+		: nullptr;
 
 	UE_LOG(LogTemp, Log,
-		TEXT("[%s][MovementComponent] Owner=%s, Stance=%s -> %s, DesiredStance=%s, MaxSpeed=%.1f"),
-		Owner && Owner->HasAuthority()
-			? TEXT("AUTHORITY")
-			: TEXT("CLIENT"),
-		*GetNameSafe(Owner),
-		*UEnum::GetValueAsString(PreviousStance),
-		*UEnum::GetValueAsString(CurrentStance),
-		*UEnum::GetValueAsString(DesiredStance),
-		GetMaxSpeed());
+	TEXT("[%s][MovementComponent] Owner=%s, Stance=%s -> %s, DesiredStance=%s, IsProne=%d, WantsToProne=%d, CapsuleHalfHeight=%.1f, MaxSpeed=%.1f"),
+	Owner && Owner->HasAuthority()
+		? TEXT("AUTHORITY")
+		: TEXT("CLIENT"),
+	*GetNameSafe(Owner),
+	*UEnum::GetValueAsString(PreviousStance),
+	*UEnum::GetValueAsString(CurrentStance),
+	*UEnum::GetValueAsString(GetDesiredStance()),
+	bIsProne,
+	bWantsToProne,
+	Capsule
+		? Capsule->GetUnscaledCapsuleHalfHeight()
+		: 0.0f,
+	GetMaxSpeed());
 }
 
 void UIP1CharacterMovementComponent::ResolveMovementStance()
@@ -401,12 +627,18 @@ void UIP1CharacterMovementComponent::ResolveMovementStance()
 		return;
 	}
 
-	const EIP1Stance ResolvedStance =
-		IsCrouching()
-			? EIP1Stance::Crouching
-			: EIP1Stance::Standing;
-
-	SetCurrentStance(ResolvedStance);
+	if (bIsProne && IsCrouching())
+	{
+		SetCurrentStance(EIP1Stance::Prone);
+	}
+	else if (IsCrouching())
+	{
+		SetCurrentStance(EIP1Stance::Crouching);
+	}
+	else
+	{
+		SetCurrentStance(EIP1Stance::Standing);
+	}
 }
 
 bool UIP1CharacterMovementComponent::CanCrouchInCurrentState() const
@@ -431,9 +663,41 @@ bool UIP1CharacterMovementComponent::CanCrouchInCurrentState() const
 	return true;
 }
 
+void UIP1CharacterMovementComponent::ResolveProneState()
+{
+	if (bWantsToProne)
+	{
+		if (!bIsProne)
+		{
+			EnterProne();
+		}
+
+		return;
+	}
+
+	if (bIsProne)
+	{
+		ExitProne(GetDesiredStance());
+	}
+}
+
 void UIP1CharacterMovementComponent::OnRep_CurrentPace(EIP1Pace PreviousPace)
 {
 	OnPaceChanged.Broadcast(PreviousPace, CurrentPace);
+}
+
+void UIP1CharacterMovementComponent::OnRep_CurrentStance(EIP1Stance PreviousStance)
+{
+	bIsProne = CurrentStance == EIP1Stance::Prone;
+
+	SynchronizeReplicatedStanceCollision();
+
+	OnStanceChanged.Broadcast(PreviousStance, CurrentStance);
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[CLIENT][MovementComponent] Replicated Stance=%s -> %s"),
+		*UEnum::GetValueAsString(PreviousStance),
+		*UEnum::GetValueAsString(CurrentStance));
 }
 
 // Called every frame
@@ -451,6 +715,7 @@ void FSavedMove_IP1::Clear()
 	
 	bSavedWantsToWalk = false;
 	bSavedWantsToSprint = false;
+	bSavedWantsToProne = false;
 }
 
 uint8 FSavedMove_IP1::GetCompressedFlags() const
@@ -465,6 +730,11 @@ uint8 FSavedMove_IP1::GetCompressedFlags() const
 	if (bSavedWantsToSprint)
 	{
 		Result |= FLAG_Custom_1;
+	}
+	
+	if (bSavedWantsToProne)
+	{
+		Result |= FLAG_Custom_2;
 	}
 
 	return Result;
@@ -483,6 +753,11 @@ bool FSavedMove_IP1::CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* In
 	{
 		return false;
 	}
+	
+	if (bSavedWantsToProne != NewIP1Move->bSavedWantsToProne)
+	{
+		return false;
+	}
 
 	return Super::CanCombineWith(NewMove, InCharacter, MaxDelta);
 }
@@ -497,6 +772,8 @@ void FSavedMove_IP1::SetMoveFor(ACharacter* InCharacter, float InDeltaTime, cons
 	bSavedWantsToWalk = Movement && Movement->GetDesiredPace() == EIP1Pace::Walking;
 	
 	bSavedWantsToSprint = Movement && Movement->GetDesiredPace() == EIP1Pace::Sprinting;
+	
+	bSavedWantsToProne = Movement && Movement->WantsToProne();
 }
 
 void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
@@ -509,6 +786,8 @@ void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
 	{
 		return;
 	}
+	
+	Movement->SetProneRequest(bSavedWantsToProne);
 	
 	if (bSavedWantsToSprint)
 	{

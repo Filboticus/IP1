@@ -111,6 +111,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
 	TObjectPtr<UInputAction> CrouchAction;
 	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
+	TObjectPtr<UInputAction> ProneAction;
+	
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void StartWalking();
 
@@ -157,6 +160,17 @@ public:
 	
 	void UpdateStanceCamera(float DeltaSeconds);
 	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera|Stance")
+	float StandingCameraHeight = 160.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera|Stance")
+	float CrouchingCameraHeight = 105.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera|Stance")
+	float ProneCameraHeight = 40.0f;
+	
+	float GetTargetCameraHeight() const;
+		
 	virtual bool CanJumpInternal_Implementation() const override;
 
 protected:
@@ -204,6 +218,15 @@ protected:
 
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void StopCrouching();
+	
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void ToggleProne();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StartProne();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StopProne();
 	
 
 private:

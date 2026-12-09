@@ -349,6 +349,29 @@ void AIP1Character::UpdateStanceCamera(float DeltaSeconds)
 	}
 }
 
+float AIP1Character::GetTargetCameraHeight() const
+{
+	const UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
+
+	if (!Movement)
+	{
+		return StandingCameraHeight;
+	}
+
+	switch (Movement->GetCurrentStance())
+	{
+	case EIP1Stance::Prone:
+		return ProneCameraHeight;
+
+	case EIP1Stance::Crouching:
+		return CrouchingCameraHeight;
+
+	case EIP1Stance::Standing:
+	default:
+		return StandingCameraHeight;
+	}
+}
+
 bool AIP1Character::CanJumpInternal_Implementation() const
 {
 	if (!Super::CanJumpInternal_Implementation())
@@ -439,14 +462,21 @@ void AIP1Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Completed,this, &AIP1Character::StopWalking);
 		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Canceled,this, &AIP1Character::StopWalking);
 		
-		// Sprinting
-		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started,this, &AIP1Character::StartSprinting);
-		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed,this, &AIP1Character::StopSprinting);
-		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Canceled,this, &AIP1Character::StopSprinting);
+		if (SprintAction)
+		{
+			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started,this, &AIP1Character::StartSprinting);
+			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed,this, &AIP1Character::StopSprinting);
+			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Canceled,this, &AIP1Character::StopSprinting);
+		}
 		
 		if (CrouchAction)
 		{
 			EnhancedInputComponent->BindAction(CrouchAction, ETriggerEvent::Started, this, &AIP1Character::ToggleCrouching);
+		}
+		
+		if (ProneAction)
+		{
+			EnhancedInputComponent->BindAction(ProneAction, ETriggerEvent::Started, this, &AIP1Character::ToggleProne);
 		}
 	}
 	else
@@ -604,6 +634,49 @@ void AIP1Character::StartCrouching()
 }
 
 void AIP1Character::StopCrouching()
+{
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->SetDesiredStance(EIP1Stance::Standing);
+	}
+}
+
+void AIP1Character::ToggleProne()
+{
+	UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
+
+	if (!Movement)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[%s][Character] ToggleProne() called. DesiredStance=%s, CurrentStance=%s"),
+		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+		*UEnum::GetValueAsString(
+			Movement->GetDesiredStance()),
+		*UEnum::GetValueAsString(
+			Movement->GetCurrentStance()));
+
+	if (Movement->GetDesiredStance() == EIP1Stance::Prone)
+	{
+		StopProne();
+	}
+	else
+	{
+		StartProne();
+	}
+}
+
+void AIP1Character::StartProne()
+{
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->SetDesiredStance(EIP1Stance::Prone);
+	}
+}
+
+void AIP1Character::StopProne()
 {
 	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
 	{
