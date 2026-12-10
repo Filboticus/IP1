@@ -19,6 +19,9 @@ UIP1CharacterMovementComponent::UIP1CharacterMovementComponent()
 	
 	// Enable native crouching support.
 	GetNavAgentPropertiesRef().bCanCrouch = true;
+	
+	// Network Prediction
+	SetNetworkMoveDataContainer(IP1NetworkMoveDataContainer);
 }
 
 void UIP1CharacterMovementComponent::SynchronizeMovementStance()
@@ -68,6 +71,19 @@ void UIP1CharacterMovementComponent::SynchronizeReplicatedStanceCollision()
 	default:
 		break;
 	}
+}
+
+void UIP1CharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags,
+	const FVector& NewAccel)
+{
+	if (const FCharacterNetworkMoveData* MoveData = GetCurrentNetworkMoveData())
+	{
+		const FIP1CharacterNetworkMoveData* IP1MoveData = static_cast<const FIP1CharacterNetworkMoveData*>(MoveData);
+
+		SetDesiredLean(IP1MoveData->DesiredLean);
+	}
+	
+	Super::MoveAutonomous(ClientTimeStamp, DeltaTime, CompressedFlags, NewAccel);
 }
 
 // ============================================================
@@ -133,6 +149,41 @@ bool UIP1CharacterMovementComponent::CanProne() const
 	return true;
 }
 
+bool UIP1CharacterMovementComponent::CanLean() const
+{
+	if (!IsValid(CharacterOwner))
+	{
+		return false;
+	}
+
+	if (!HasValidData())
+	{
+		return false;
+	}
+
+	if (!IsMovingOnGround())
+	{
+		return false;
+	}
+
+	if (IsProne())
+	{
+		return false;
+	}
+
+	if (IsSprinting())
+	{
+		return false;
+	}
+
+	if (UpdatedComponent->IsSimulatingPhysics())
+	{
+		return false;
+	}
+
+	return true;
+}
+
 void UIP1CharacterMovementComponent::SetDesiredPace(EIP1Pace NewPace)
 {
 	if (DesiredPace == NewPace)
@@ -184,6 +235,25 @@ void UIP1CharacterMovementComponent::SetDesiredStance(EIP1Stance NewStance)
 	   CharacterOwner->HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
 	   *UEnum::GetValueAsString(DesiredStance),
 	   *UEnum::GetValueAsString(CurrentStance));
+}
+
+void UIP1CharacterMovementComponent::SetDesiredLean(EIP1Lean NewLean)
+{
+	if (DesiredLean == NewLean)
+	{
+		return;
+	}
+
+	DesiredLean = NewLean;
+
+	const AActor* Owner = GetOwner();
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[%s][MovementComponent] DesiredLean=%s"),
+		Owner && Owner->HasAuthority()
+			? TEXT("AUTHORITY")
+			: TEXT("CLIENT"),
+		*UEnum::GetValueAsString(DesiredLean));
 }
 
 void UIP1CharacterMovementComponent::SetProneRequest(bool bNewWantsToProne)
@@ -246,6 +316,8 @@ void UIP1CharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 	
 	DOREPLIFETIME_CONDITION(UIP1CharacterMovementComponent, CurrentPace, COND_SimulatedOnly); // Using COND_SimulatedOnly prevents the replicated pace from unnecessarily overwriting the owning client's predicted movement state.
 	DOREPLIFETIME_CONDITION(UIP1CharacterMovementComponent, CurrentStance, COND_SimulatedOnly);
+	DOREPLIFETIME_CONDITION(UIP1CharacterMovementComponent, CurrentLean, COND_SimulatedOnly);
+	DOREPLIFETIME_CONDITION(UIP1CharacterMovementComponent, CurrentLeanAlpha, COND_SimulatedOnly);
 }
 
 void UIP1CharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
@@ -279,6 +351,9 @@ void UIP1CharacterMovementComponent::UpdateCharacterStateBeforeMovement(float De
 
 	// Resolve movement pace after stance.
 	ResolveMovementPace();
+	
+	// Resolve Lean after crouch & prone handling
+	ResolveMovementLean(DeltaSeconds);
 }
 
 // Called when the game starts
@@ -342,34 +417,42 @@ float UIP1CharacterMovementComponent::GetMaxSpeed() const
 		return Super::GetMaxSpeed();
 	}
 
-	// Prone must be evaluated before native crouching.
 	if (IsProne())
 	{
 		return MovementSettings.ProneSpeed;
 	}
-	
-	// Respect Unreal's native crouching state.
-	
+
 	if (IsCrouching())
 	{
 		return MovementSettings.CrouchSpeed;
 	}
-	
-	// Resolve standing movement speed.
+
+	float MaxSpeed = MovementSettings.RunSpeed;
+
 	switch (CurrentPace)
 	{
 	case EIP1Pace::Walking:
-		return MovementSettings.WalkSpeed;
+		MaxSpeed = MovementSettings.WalkSpeed;
+		break;
 
 	case EIP1Pace::Running:
-		return MovementSettings.RunSpeed;
+		MaxSpeed = MovementSettings.RunSpeed;
+		break;
 
 	case EIP1Pace::Sprinting:
-		return MovementSettings.SprintSpeed;
+		MaxSpeed = MovementSettings.SprintSpeed;
+		break;
 
 	default:
-		return MovementSettings.RunSpeed;
+		break;
 	}
+
+	if (CurrentPace != EIP1Pace::Sprinting && CurrentLean != EIP1Lean::None)
+	{
+		MaxSpeed = FMath::Min(MaxSpeed,MovementSettings.LeanMovementSpeed);
+	}
+
+	return MaxSpeed;
 }
 
 bool UIP1CharacterMovementComponent::IsMovingForward() const
@@ -524,6 +607,63 @@ bool UIP1CharacterMovementComponent::HasCapsuleHalfHeight(float TargetHalfHeight
 	const float ActualHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
 
 	return FMath::IsNearlyEqual(ActualHalfHeight,TargetHalfHeight,0.1f);
+}
+
+FVector UIP1CharacterMovementComponent::GetLeanProbeOrigin() const
+{
+	if (!IsValid(CharacterOwner))
+	{
+		return FVector::ZeroVector;
+	}
+
+	return CharacterOwner->GetActorLocation() + FVector(0.0f,0.0f,CharacterOwner->BaseEyeHeight);
+}
+
+float UIP1CharacterMovementComponent::CalculateAllowedLeanAlpha(float RequestedAlpha) const
+{
+	if (!IsValid(CharacterOwner) || !GetWorld())
+	{
+		return 0.0f;
+	}
+
+	RequestedAlpha = FMath::Clamp(RequestedAlpha,-1.0f,1.0f);
+
+	if (FMath::IsNearlyZero(RequestedAlpha))
+	{
+		return 0.0f;
+	}
+
+	const FVector Start = GetLeanProbeOrigin();
+
+	const FVector RightVector = CharacterOwner->GetActorRightVector();
+
+	const FVector End = Start + RightVector * MovementSettings.MaxLeanDistance * RequestedAlpha;
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IP1Lean),false,CharacterOwner);
+
+	const FCollisionShape CollisionShape = FCollisionShape::MakeSphere(MovementSettings.LeanCollisionRadius);
+
+	FHitResult Hit;
+
+	const bool bBlockingHit = GetWorld()->SweepSingleByChannel(Hit, Start, End,FQuat::Identity,ECC_Visibility, CollisionShape, QueryParams);
+	
+	// Debug Collision Sweeps
+	/*
+	DrawDebugLine(GetWorld(),Start, End, bBlockingHit ? FColor::Red : FColor::Green, false,0.05f, 0, 1.0f);
+	DrawDebugSphere(GetWorld(), bBlockingHit ? Hit.Location : End, MovementSettings.LeanCollisionRadius, 12, bBlockingHit ? FColor::Red : FColor::Green,false,0.05f);
+	*/
+
+	if (!bBlockingHit)
+	{
+		return RequestedAlpha;
+	}
+
+	if (Hit.bStartPenetrating)
+	{
+		return 0.0f;
+	}
+
+	return RequestedAlpha * FMath::Clamp(Hit.Time, 0.0f, 1.0f);
 }
 
 void UIP1CharacterMovementComponent::SetCurrentPace(EIP1Pace NewPace)
@@ -681,6 +821,70 @@ void UIP1CharacterMovementComponent::ResolveProneState()
 	}
 }
 
+void UIP1CharacterMovementComponent::SetCurrentLean(EIP1Lean NewLean)
+{
+	if (CurrentLean == NewLean)
+	{
+		return;
+	}
+
+	const EIP1Lean PreviousLean = CurrentLean;
+
+	CurrentLean = NewLean;
+
+	OnLeanChanged.Broadcast(PreviousLean, CurrentLean);
+
+	const AActor* Owner = GetOwner();
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[%s][MovementComponent] Lean=%s -> %s"),
+		Owner && Owner->HasAuthority()
+			? TEXT("AUTHORITY")
+			: TEXT("CLIENT"),
+		*UEnum::GetValueAsString(PreviousLean),
+		*UEnum::GetValueAsString(CurrentLean));
+}
+
+void UIP1CharacterMovementComponent::ResolveMovementLean(float DeltaSeconds)
+{
+	const EIP1Lean ResolvedLean = CanLean() ? DesiredLean : EIP1Lean::None;
+
+	SetCurrentLean(ResolvedLean);
+
+	float RequestedAlpha = 0.0f;
+
+	switch (CurrentLean)
+	{
+	case EIP1Lean::Left:
+		RequestedAlpha = -1.0f;
+		break;
+
+	case EIP1Lean::Right:
+		RequestedAlpha = 1.0f;
+		break;
+
+	case EIP1Lean::None:
+	default:
+		break;
+	}
+
+	const float TargetAlpha = CalculateAllowedLeanAlpha(RequestedAlpha);
+
+	const float InterpSpeed = CurrentLean == EIP1Lean::None ? MovementSettings.LeanReturnInterpSpeed : MovementSettings.LeanInterpSpeed;
+
+	const float InterpolatedAlpha =
+		FMath::FInterpTo(CurrentLeanAlpha, TargetAlpha, DeltaSeconds, InterpSpeed);
+
+	// Validate the interpolated position as well.
+	// Prevent smoothing from moving the camera into a wall.
+	CurrentLeanAlpha = CalculateAllowedLeanAlpha(InterpolatedAlpha);
+
+	if (FMath::IsNearlyZero(CurrentLeanAlpha, 0.001f))
+	{
+		CurrentLeanAlpha = 0.0f;
+	}
+}
+
 void UIP1CharacterMovementComponent::OnRep_CurrentPace(EIP1Pace PreviousPace)
 {
 	OnPaceChanged.Broadcast(PreviousPace, CurrentPace);
@@ -700,6 +904,11 @@ void UIP1CharacterMovementComponent::OnRep_CurrentStance(EIP1Stance PreviousStan
 		*UEnum::GetValueAsString(CurrentStance));
 }
 
+void UIP1CharacterMovementComponent::OnRep_CurrentLean(EIP1Lean PreviousLean)
+{
+	OnLeanChanged.Broadcast(PreviousLean, CurrentLean);
+}
+
 // Called every frame
 void UIP1CharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
                                                    FActorComponentTickFunction* ThisTickFunction)
@@ -716,6 +925,8 @@ void FSavedMove_IP1::Clear()
 	bSavedWantsToWalk = false;
 	bSavedWantsToSprint = false;
 	bSavedWantsToProne = false;
+	
+	SavedDesiredLean = EIP1Lean::None;
 }
 
 uint8 FSavedMove_IP1::GetCompressedFlags() const
@@ -758,6 +969,11 @@ bool FSavedMove_IP1::CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* In
 	{
 		return false;
 	}
+	
+	if (SavedDesiredLean != NewIP1Move->SavedDesiredLean)
+	{
+		return false;
+	}
 
 	return Super::CanCombineWith(NewMove, InCharacter, MaxDelta);
 }
@@ -774,6 +990,8 @@ void FSavedMove_IP1::SetMoveFor(ACharacter* InCharacter, float InDeltaTime, cons
 	bSavedWantsToSprint = Movement && Movement->GetDesiredPace() == EIP1Pace::Sprinting;
 	
 	bSavedWantsToProne = Movement && Movement->WantsToProne();
+	
+	SavedDesiredLean = Movement ? Movement->GetDesiredLean() : EIP1Lean::None;
 }
 
 void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
@@ -801,6 +1019,35 @@ void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
 	{
 		Movement->SetDesiredPace(EIP1Pace::Running);
 	}
+}
+
+void FIP1CharacterNetworkMoveData::ClientFillNetworkMoveData(const FSavedMove_Character& ClientMove,
+	ENetworkMoveType MoveType)
+{
+	FCharacterNetworkMoveData::ClientFillNetworkMoveData(ClientMove, MoveType);
+	
+	Super::ClientFillNetworkMoveData(ClientMove, MoveType);
+
+	const FSavedMove_IP1& IP1Move = static_cast<const FSavedMove_IP1&>(ClientMove);
+
+	DesiredLean = IP1Move.SavedDesiredLean;
+}
+
+bool FIP1CharacterNetworkMoveData::Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar,
+	UPackageMap* PackageMap, ENetworkMoveType MoveType)
+{
+	const bool bParentSuccess = Super::Serialize(CharacterMovement, Ar, PackageMap, MoveType);
+
+	uint8 LeanValue = static_cast<uint8>(DesiredLean);
+
+	Ar.SerializeBits(&LeanValue, 2);
+
+	if (Ar.IsLoading())
+	{
+		DesiredLean = LeanValue <= static_cast<uint8>(EIP1Lean::Right) ? static_cast<EIP1Lean>(LeanValue) : EIP1Lean::None;
+	}
+	
+	return bParentSuccess && !Ar.IsError();
 }
 
 FNetworkPredictionData_Client_IP1::FNetworkPredictionData_Client_IP1(const UCharacterMovementComponent& ClientMovement): Super(ClientMovement)

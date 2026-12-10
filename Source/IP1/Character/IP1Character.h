@@ -10,6 +10,7 @@
 class AIP1PlayerState;
 class UInputAction;
 class UCameraComponent;
+class USceneComponent;
 class UIP1CharacterMovementComponent;
 class UIP1HealthComponent;
 class UIP1WeaponComponent;
@@ -114,6 +115,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
 	TObjectPtr<UInputAction> ProneAction;
 	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
+	TObjectPtr<UInputAction> LeanLeftAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input|Actions")
+	TObjectPtr<UInputAction> LeanRightAction;
+	
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void StartWalking();
 
@@ -128,6 +135,18 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void ResetMovementPaceInput();
+	
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StartLeanLeft();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StopLeanLeft();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StartLeanRight();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void StopLeanRight();
 	
 	/** Returns Mesh1P suboject */
 	USkeletalMeshComponent* GetMesh1P() const { return Mesh1P; }
@@ -153,6 +172,14 @@ public:
 	
 	// Camera transition properties
 	
+	// Stance Camera Root
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Camera", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USceneComponent> StanceCameraRoot;
+	
+	// Lean Offset Root
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Camera")
+	TObjectPtr<USceneComponent> LeanOffsetRoot;
+	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera|Stance", meta = (ClampMin = "0.1"))
 	float StanceCameraInterpSpeed = 15.0f;
 
@@ -170,6 +197,8 @@ public:
 	float ProneCameraHeight = 40.0f;
 	
 	float GetTargetCameraHeight() const;
+	
+	void UpdateLeanCamera();
 		
 	virtual bool CanJumpInternal_Implementation() const override;
 
@@ -198,6 +227,8 @@ protected:
 	
 	void RefreshDesiredMovementPace();
 	
+	void RefreshDesiredLean();
+	
 	// ============================================================
 	// Movement Input State
 	// ============================================================
@@ -205,6 +236,10 @@ protected:
 	bool bWalkInputHeld = false;
 
 	bool bSprintInputHeld = false;
+	
+	bool bLeanLeftInputHeld = false;
+
+	bool bLeanRightInputHeld = false;
 	
 	// ============================================================
 	// Stance Input

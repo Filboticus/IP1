@@ -32,6 +32,19 @@ enum class EIP1Pace : uint8
 };
 
 // ============================================================
+// Infantry Lean
+// ============================================================
+
+UENUM(BlueprintType)
+enum class EIP1Lean : uint8
+{
+	None    UMETA(DisplayName = "None"),
+	Left    UMETA(DisplayName = "Left"),
+	Right   UMETA(DisplayName = "Right")
+};
+
+
+// ============================================================
 // Infantry Movement Settings
 // ============================================================
 
@@ -93,6 +106,28 @@ struct FIP1MovementSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Sprinting", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SprintForwardDotThreshold = 0.5f;
+	
+	// ============================================================
+	// Leaning
+	// ============================================================
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.0", ClampMax = "45.0"))
+	float MaxLeanAngle = 12.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.0"))
+	float MaxLeanDistance = 30.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.1"))
+	float LeanInterpSpeed = 12.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.1"))
+	float LeanReturnInterpSpeed = 15.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.0"))
+	float LeanMovementSpeed = 220.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "1.0"))
+	float LeanCollisionRadius = 12.0f;
 	
 	
 };

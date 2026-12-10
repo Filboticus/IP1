@@ -9,6 +9,34 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnPaceChanged, EIP1Pace, PreviousPace, EIP1Pace, NewPace);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnStanceChanged, EIP1Stance, PreviousStance, EIP1Stance, NewStance);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnLeanChanged, EIP1Lean, PreviousLean, EIP1Lean, NewLean);
+
+struct FIP1CharacterNetworkMoveData  : public FCharacterNetworkMoveData
+{
+	using Super = FCharacterNetworkMoveData;
+
+	EIP1Lean DesiredLean = EIP1Lean::None;
+
+	virtual void ClientFillNetworkMoveData(const FSavedMove_Character& ClientMove, 
+		ENetworkMoveType MoveType) override;
+
+	virtual bool Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, 
+		UPackageMap* PackageMap, ENetworkMoveType MoveType) override;
+};
+
+struct FIP1CharacterNetworkMoveDataContainer : public FCharacterNetworkMoveDataContainer
+{
+	FIP1CharacterNetworkMoveDataContainer()
+	{
+		NewMoveData = &MoveData[0];
+		PendingMoveData = &MoveData[1];
+		OldMoveData = &MoveData[2];
+	}
+
+private:
+
+	FIP1CharacterNetworkMoveData MoveData[3];
+};
 
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class IP1_API UIP1CharacterMovementComponent : public UCharacterMovementComponent
@@ -22,6 +50,8 @@ public:
 	void SynchronizeMovementStance();
 	
 	void SynchronizeReplicatedStanceCollision();
+	
+	virtual void MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel) override;
 	
 	// ========================================================
 	// Movement Overrides
@@ -85,6 +115,30 @@ public:
 		return CurrentStance == EIP1Stance::Crouching;
 	}
 	
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	EIP1Lean GetDesiredLean() const
+	{
+		return DesiredLean;
+	}
+
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	EIP1Lean GetCurrentLean() const
+	{
+		return CurrentLean;
+	}
+
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	float GetCurrentLeanAlpha() const
+	{
+		return CurrentLeanAlpha;
+	}
+
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	bool IsLeaning() const
+	{
+		return !FMath::IsNearlyZero(CurrentLeanAlpha, 0.01f);
+	}
+	
 	// ========================================================
 	// Movement State Queries
 	// ========================================================
@@ -125,6 +179,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
 	bool CanProne() const;
 	
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	bool CanLean() const;
+
 	// ============================================================
 	// Movement State Requests
 	// ============================================================
@@ -134,6 +191,9 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Infantry Movement")
 	void SetDesiredStance(EIP1Stance NewStance);
+	
+	UFUNCTION(BlueprintCallable, Category = "Infantry Movement")
+	void SetDesiredLean(EIP1Lean NewLean);
 	
 	void SetProneRequest(bool bNewWantsToProne);
 	
@@ -146,6 +206,9 @@ public:
 	
 	UPROPERTY(BlueprintAssignable, Category = "Infantry Movement")
 	FIP1OnStanceChanged OnStanceChanged;
+	
+	UPROPERTY(BlueprintAssignable, Category = "Infantry Movement")
+	FIP1OnLeanChanged OnLeanChanged;
 	
 	// ============================================================
 	// Network Prediction Overrides
@@ -218,6 +281,27 @@ protected:
 
 	bool HasCapsuleHalfHeight(float TargetHalfHeight) const;
 	
+	// ============================================================
+	// Lean State
+	// ============================================================
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|Leaning")
+	EIP1Lean DesiredLean = EIP1Lean::None;
+
+	UPROPERTY(ReplicatedUsing = OnRep_CurrentLean, VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|Leaning")
+	EIP1Lean CurrentLean = EIP1Lean::None;
+
+	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Infantry Movement|Leaning")
+	float CurrentLeanAlpha = 0.0f;
+	
+	// ------------------------------------------------------------
+	// Lean Collision
+	// ------------------------------------------------------------
+	
+	FVector GetLeanProbeOrigin() const;
+
+	float CalculateAllowedLeanAlpha(float RequestedAlpha) const;
+	
 	// ========================================================
 	// Desired Movement State
 	// ========================================================
@@ -246,6 +330,10 @@ protected:
 	
 	void ResolveProneState();
 	
+	void SetCurrentLean(EIP1Lean NewLean);
+
+	void ResolveMovementLean(float DeltaSeconds);
+	
 	// ============================================================
 	// Replication Declarations
 	// ============================================================
@@ -255,7 +343,15 @@ protected:
 	
 	UFUNCTION()
 	void OnRep_CurrentStance(EIP1Stance PreviousStance);
+	
+	UFUNCTION()
+	void OnRep_CurrentLean(EIP1Lean PreviousLean);
 
+private: 
+	// Network Prediction
+	FIP1CharacterNetworkMoveDataContainer IP1NetworkMoveDataContainer;
+	
+	
 public:
 	// Called every frame
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
@@ -277,7 +373,9 @@ public:
 	uint8 bSavedWantsToSprint : 1;
 	
 	uint8 bSavedWantsToProne : 1;
-
+	
+	EIP1Lean SavedDesiredLean = EIP1Lean::None;
+	
 	virtual void Clear() override;
 
 	virtual uint8 GetCompressedFlags() const override;
@@ -288,6 +386,9 @@ public:
 
 	virtual void PrepMoveFor(ACharacter* InCharacter) override;
 };
+
+
+
 
 // ============================================================
 // Client Movement Prediction

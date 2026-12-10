@@ -5,6 +5,7 @@
 
 #include "EnhancedInputComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -32,15 +33,34 @@ AIP1Character::AIP1Character( const FObjectInitializer& ObjectInitializer)
 	// Set this character to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
 
-	// Set size for collision capsule
+	// Initialize Collision Capsule
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
-
-	// Create a CameraComponent
+	
+	// ==========================================
+	// FIRST PERSON CAMERA HIERARCHY
+	// ==========================================
+	
+	// Create Stance Camera Root
+	StanceCameraRoot = CreateDefaultSubobject<USceneComponent>(TEXT("StanceCameraRoot"));
+	StanceCameraRoot->SetupAttachment(GetCapsuleComponent());
+	StanceCameraRoot->SetRelativeLocation(FVector(-10.f, 0.f, 60.f));
+	
+	// Create Lean Offset Root
+	LeanOffsetRoot =CreateDefaultSubobject<USceneComponent>(TEXT("LeanOffsetRoot"));
+	LeanOffsetRoot->SetupAttachment(StanceCameraRoot);
+	LeanOffsetRoot->SetRelativeLocation(FVector::ZeroVector);
+	LeanOffsetRoot->SetRelativeRotation(FRotator::ZeroRotator);
+	
+	// Create First Person Camera
 	FirstPersonCameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
-	FirstPersonCameraComponent->SetupAttachment(GetCapsuleComponent());
-	FirstPersonCameraComponent->SetRelativeLocation(FVector(-10.f, 0.f, 60.f)); // Position the camera
+	FirstPersonCameraComponent->SetupAttachment(LeanOffsetRoot);
+	FirstPersonCameraComponent->SetRelativeLocation(FVector::ZeroVector);
 	FirstPersonCameraComponent-> bUsePawnControlRotation = true;
 
+	// ==========================================
+	// FIRST PERSON MESH
+	// ==========================================
+	
 	// Create a mesh component that will be used when being viewed from a '1st person' view (when controlling this pawn)
 	Mesh1P = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("CharacterMesh1P"));
 	Mesh1P->SetOnlyOwnerSee(true);
@@ -50,6 +70,10 @@ AIP1Character::AIP1Character( const FObjectInitializer& ObjectInitializer)
 	Mesh1P->CastShadow = false;
 	Mesh1P->SetRelativeLocation(FVector(-30.f, 0.f, -150.f));
 
+	// ==========================================
+	// GAMEPLAY COMPONENTS
+	// ==========================================
+	
 	// Create Health Component
 	HealthComponent = CreateDefaultSubobject<UIP1HealthComponent>(TEXT("HealthComponent"));
 	
@@ -57,6 +81,10 @@ AIP1Character::AIP1Character( const FObjectInitializer& ObjectInitializer)
 	WeaponComponent = CreateDefaultSubobject<UIP1WeaponComponent>(TEXT("WeaponComponent"));
 	//WeaponComponent->SetupAttachment(FirstPersonCameraComponent);
 
+	// ==========================================
+	// TEAM MARKER WIDGET
+	// ==========================================
+	
 	// UI Widget - TeamMaker
 	TeamMarkerWidget = CreateDefaultSubobject<UWidgetComponent>(TEXT("TeamMarkerWidget"));
 
@@ -334,6 +362,34 @@ void AIP1Character::ResetMovementPaceInput()
 	RefreshDesiredMovementPace();
 }
 
+void AIP1Character::StartLeanLeft()
+{
+	bLeanLeftInputHeld = true;
+
+	RefreshDesiredLean();
+}
+
+void AIP1Character::StopLeanLeft()
+{
+	bLeanLeftInputHeld = false;
+
+	RefreshDesiredLean();
+}
+
+void AIP1Character::StartLeanRight()
+{
+	bLeanRightInputHeld = true;
+
+	RefreshDesiredLean();
+}
+
+void AIP1Character::StopLeanRight()
+{
+	bLeanRightInputHeld = false;
+
+	RefreshDesiredLean();
+}
+
 void AIP1Character::UpdateStanceCamera(float DeltaSeconds)
 {
 	if (!IsLocallyControlled())
@@ -370,6 +426,33 @@ float AIP1Character::GetTargetCameraHeight() const
 	default:
 		return StandingCameraHeight;
 	}
+}
+
+void AIP1Character::UpdateLeanCamera()
+{
+	if (!IsLocallyControlled())
+	{
+		return;
+	}
+
+	const UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
+
+	if (!Movement || !LeanOffsetRoot)
+	{
+		return;
+	}
+
+	const FIP1MovementSettings Settings = Movement->GetMovementSettings();
+
+	const float LeanAlpha = Movement->GetCurrentLeanAlpha();
+
+	const float LeanOffset = LeanAlpha * Settings.MaxLeanDistance;
+
+	const float LeanRoll = LeanAlpha * Settings.MaxLeanAngle;
+
+	LeanOffsetRoot->SetRelativeLocation(FVector(0.0f, LeanOffset, 0.0f));
+
+	LeanOffsetRoot->SetRelativeRotation(FRotator(0.0f, 0.0f, LeanRoll));
 }
 
 bool AIP1Character::CanJumpInternal_Implementation() const
@@ -477,6 +560,20 @@ void AIP1Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 		if (ProneAction)
 		{
 			EnhancedInputComponent->BindAction(ProneAction, ETriggerEvent::Started, this, &AIP1Character::ToggleProne);
+		}
+		
+		if (LeanLeftAction)
+		{
+			EnhancedInputComponent->BindAction(LeanLeftAction, ETriggerEvent::Started, this, &AIP1Character::StartLeanLeft);
+			EnhancedInputComponent->BindAction(LeanLeftAction, ETriggerEvent::Completed, this, &AIP1Character::StopLeanLeft);
+			EnhancedInputComponent->BindAction(LeanLeftAction, ETriggerEvent::Canceled, this, &AIP1Character::StopLeanLeft);
+		}
+
+		if (LeanRightAction)
+		{
+			EnhancedInputComponent->BindAction(LeanRightAction, ETriggerEvent::Started,this, &AIP1Character::StartLeanRight);
+			EnhancedInputComponent->BindAction(LeanRightAction, ETriggerEvent::Completed,this, &AIP1Character::StopLeanRight);
+			EnhancedInputComponent->BindAction(LeanRightAction, ETriggerEvent::Canceled, this, &AIP1Character::StopLeanRight);
 		}
 	}
 	else
@@ -596,6 +693,29 @@ void AIP1Character::RefreshDesiredMovementPace()
 	{
 		Movement->SetDesiredPace(EIP1Pace::Running);
 	}
+}
+
+void AIP1Character::RefreshDesiredLean()
+{
+	UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
+
+	if (!Movement)
+	{
+		return;
+	}
+
+	EIP1Lean RequestedLean = EIP1Lean::None;
+
+	if (bLeanLeftInputHeld && !bLeanRightInputHeld)
+	{
+		RequestedLean = EIP1Lean::Left;
+	}
+	else if (bLeanRightInputHeld && !bLeanLeftInputHeld)
+	{
+		RequestedLean = EIP1Lean::Right;
+	}
+
+	Movement->SetDesiredLean(RequestedLean);
 }
 
 void AIP1Character::ToggleCrouching()
@@ -742,5 +862,7 @@ void AIP1Character::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	
 	UpdateStanceCamera(DeltaSeconds);
+	
+	UpdateLeanCamera();
 }
 
