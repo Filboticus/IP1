@@ -412,10 +412,13 @@ void AIP1Character::StopWalking()
 
 void AIP1Character::StartSprinting()
 {
-	UE_LOG(LogTemp, Warning,
-		TEXT("[%s][Character] StartSprinting() called. Owner=%s"),
-		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
-		*GetName());
+	if (UIP1CharacterMovementComponent::IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][Character] StartSprinting() called. Owner=%s"),
+			HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+			*GetName());
+	}
 	
 	bSprintInputHeld = true;
 
@@ -424,10 +427,13 @@ void AIP1Character::StartSprinting()
 
 void AIP1Character::StopSprinting()
 {
-	UE_LOG(LogTemp, Warning,
-		TEXT("[%s][Character] StopSprinting() called. Owner=%s"),
-		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
-		*GetName());
+	if (UIP1CharacterMovementComponent::IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][Character] StopSprinting() called. Owner=%s"),
+			HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+			*GetName());
+	}
 	
 	bSprintInputHeld = false;
 
@@ -727,10 +733,13 @@ void AIP1Character::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeight
 		Movement->SynchronizeMovementStance();
 	}
 	
-	UE_LOG(LogTemp, Log,
-	TEXT("[%s][Character] OnStartCrouch: HalfHeightAdjust=%.1f"),
-	HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
-	HalfHeightAdjust);
+	if (UIP1CharacterMovementComponent::IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][Character] OnStartCrouch: HalfHeightAdjust=%.1f"),
+			HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+			HalfHeightAdjust);
+	}
 }
 
 void AIP1Character::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
@@ -747,10 +756,13 @@ void AIP1Character::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAd
 		Movement->SynchronizeMovementStance();
 	}
 	
-	UE_LOG(LogTemp, Log,
-	TEXT("[%s][Character] OnEndCrouch: HalfHeightAdjust=%.1f"),
-	HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
-	HalfHeightAdjust);
+	if (UIP1CharacterMovementComponent::IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][Character] OnEndCrouch: HalfHeightAdjust=%.1f"),
+			HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+			HalfHeightAdjust);
+	}
 }
 
 void AIP1Character::RefreshDesiredMovementPace()
@@ -825,13 +837,16 @@ void AIP1Character::ToggleCrouching()
 		return;
 	}
 
-	UE_LOG(LogTemp, Log,
-		TEXT("[%s][Character] ToggleCrouching() called. DesiredStance=%s, CurrentStance=%s"),
-		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
-		*UEnum::GetValueAsString(
-			Movement->GetDesiredStance()),
-		*UEnum::GetValueAsString(
-			Movement->GetCurrentStance()));
+	if (UIP1CharacterMovementComponent::IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][Character] ToggleCrouching() called. DesiredStance=%s, CurrentStance=%s"),
+			HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+			*UEnum::GetValueAsString(
+				Movement->GetDesiredStance()),
+			*UEnum::GetValueAsString(
+				Movement->GetCurrentStance()));
+	}
 
 	if (Movement->GetDesiredStance() == EIP1Stance::Crouching)
 	{
@@ -868,13 +883,16 @@ void AIP1Character::ToggleProne()
 		return;
 	}
 
-	UE_LOG(LogTemp, Log,
-		TEXT("[%s][Character] ToggleProne() called. DesiredStance=%s, CurrentStance=%s"),
-		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
-		*UEnum::GetValueAsString(
-			Movement->GetDesiredStance()),
-		*UEnum::GetValueAsString(
-			Movement->GetCurrentStance()));
+	if (UIP1CharacterMovementComponent::IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][Character] ToggleProne() called. DesiredStance=%s, CurrentStance=%s"),
+			HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+			*UEnum::GetValueAsString(
+				Movement->GetDesiredStance()),
+			*UEnum::GetValueAsString(
+				Movement->GetCurrentStance()));
+	}
 
 	if (Movement->GetDesiredStance() == EIP1Stance::Prone)
 	{

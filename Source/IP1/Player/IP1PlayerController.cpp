@@ -7,6 +7,7 @@
 #include "IP1/Character/IP1Character.h"
 #include "UObject/ConstructorHelpers.h"
 #include "IP1/UI/IP1DeploymentWidget.h"
+#include "IP1/UI/IP1InfantryMovementDebugWidget.h"
 #include "IP1/GameModes/IP1GameMode.h"
 #include "IP1PlayerState.h"
 
@@ -47,6 +48,35 @@ AIP1PlayerController::AIP1PlayerController()
 			TEXT("Failed to find WBP_IP1TeamSelection!")
 		);
 	}
+}
+
+void AIP1PlayerController::ToggleInfantryMovementDebug()
+{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	if (InfantryMovementDebugWidget)
+	{
+		InfantryMovementDebugWidget->RemoveFromParent();
+		InfantryMovementDebugWidget = nullptr;
+		return;
+	}
+
+	InfantryMovementDebugWidget = CreateWidget<UIP1InfantryMovementDebugWidget>(this);
+	if (InfantryMovementDebugWidget)
+	{
+		InfantryMovementDebugWidget->SetPositionInViewport(FVector2D(-24.0, 24.0), false);
+		InfantryMovementDebugWidget->SetAnchorsInViewport(FAnchors(1.0f, 0.0f));
+		InfantryMovementDebugWidget->SetAlignmentInViewport(FVector2D(1.0, 0.0));
+		if (!InfantryMovementDebugWidget->AddToPlayerScreen(100))
+		{
+			InfantryMovementDebugWidget = nullptr;
+		}
+	}
+#endif
 }
 
 void AIP1PlayerController::Client_ShowTeamSelection_Implementation()
@@ -300,6 +330,12 @@ void AIP1PlayerController::BeginPlay()
 
 void AIP1PlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (InfantryMovementDebugWidget)
+	{
+		InfantryMovementDebugWidget->RemoveFromParent();
+		InfantryMovementDebugWidget = nullptr;
+	}
+
 	if (AIP1PlayerState* BoundState = BoundLifeStatePlayerState.Get())
 	{
 		BoundState->OnLifeStateChanged.RemoveDynamic(this, &AIP1PlayerController::HandleLifeStateChanged);

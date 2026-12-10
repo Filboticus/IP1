@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "IP1CharacterMovementComponent.h"
@@ -6,6 +6,41 @@
 #include "IP1/Character/IP1Character.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/CapsuleComponent.h"
+#include "HAL/IConsoleManager.h"
+
+DEFINE_LOG_CATEGORY(LogIP1Movement);
+
+static TAutoConsoleVariable<int32> CVarIP1DebugMovement(
+	TEXT("ip1.Debug.Movement"),
+	0,
+	TEXT("Enables IP1 infantry movement debugging.\n")
+	TEXT("0: Disabled\n")
+	TEXT("1: State transitions\n")
+	TEXT("2: State transitions and detailed movement snapshots"),
+	ECVF_Default);
+
+namespace
+{
+	template <typename StateType>
+	void LogMovementTransition(const UIP1CharacterMovementComponent& Movement, const TCHAR* StateName,
+		StateType PreviousState, StateType NewState, const TCHAR* Context)
+	{
+		if (!UIP1CharacterMovementComponent::IsMovementDebugEnabled() || PreviousState == NewState)
+		{
+			return;
+		}
+
+		const AActor* Owner = Movement.GetOwner();
+		UE_LOG(LogIP1Movement, Log, TEXT("[%s][%s] %s=%s -> %s"),
+			Owner && Owner->HasAuthority() ? TEXT("SERVER") : TEXT("CLIENT"),
+			*GetNameSafe(Owner),
+			StateName,
+			*UEnum::GetValueAsString(PreviousState),
+			*UEnum::GetValueAsString(NewState));
+
+		Movement.LogMovementState(Context);
+	}
+}
 
 // ============================================================
 // Constructor
@@ -22,6 +57,62 @@ UIP1CharacterMovementComponent::UIP1CharacterMovementComponent()
 	
 	// Network Prediction
 	SetNetworkMoveDataContainer(IP1NetworkMoveDataContainer);
+}
+
+bool UIP1CharacterMovementComponent::IsMovementDebugEnabled()
+{
+	return CVarIP1DebugMovement.GetValueOnGameThread() >= 1;
+}
+
+FString UIP1CharacterMovementComponent::GetMovementDebugString() const
+{
+	const AActor* Owner = GetOwner();
+	if (!IsValid(Owner))
+	{
+		return TEXT("Invalid movement owner.");
+	}
+
+	return FString::Printf(
+		TEXT("Owner: %s\n")
+		TEXT("Local Role: %s\n")
+		TEXT("Remote Role: %s\n")
+		TEXT("Movement Mode: %s\n")
+		TEXT("Current Stance: %s\n")
+		TEXT("Desired Stance: %s\n")
+		TEXT("Current Pace: %s\n")
+		TEXT("Desired Pace: %s\n")
+		TEXT("Current Lean: %s\n")
+		TEXT("Desired Lean: %s\n")
+		TEXT("Lean Alpha: %.2f\n")
+		TEXT("Ground Speed: %.1f cm/s\n")
+		TEXT("Max Speed: %.1f cm/s\n")
+		TEXT("Grounded: %s\n")
+		TEXT("Native Crouch: %s"),
+		*Owner->GetName(),
+		*UEnum::GetValueAsString(Owner->GetLocalRole()),
+		*UEnum::GetValueAsString(Owner->GetRemoteRole()),
+		*UEnum::GetValueAsString(MovementMode),
+		*UEnum::GetValueAsString(CurrentStance),
+		*UEnum::GetValueAsString(GetDesiredStance()),
+		*UEnum::GetValueAsString(CurrentPace),
+		*UEnum::GetValueAsString(DesiredPace),
+		*UEnum::GetValueAsString(CurrentLean),
+		*UEnum::GetValueAsString(DesiredLean),
+		CurrentLeanAlpha,
+		Velocity.Size2D(),
+		GetMaxSpeed(),
+		IsMovingOnGround() ? TEXT("True") : TEXT("False"),
+		IsCrouching() ? TEXT("True") : TEXT("False"));
+}
+
+void UIP1CharacterMovementComponent::LogMovementState(const TCHAR* Context) const
+{
+	if (CVarIP1DebugMovement.GetValueOnGameThread() < 2)
+	{
+		return;
+	}
+
+	UE_LOG(LogIP1Movement, Log, TEXT("[%s]\n%s"), Context, *GetMovementDebugString());
 }
 
 bool UIP1CharacterMovementComponent::CanPerformMovementAction(EIP1InfantryAction Action) const
@@ -283,11 +374,14 @@ void UIP1CharacterMovementComponent::SetDesiredStance(EIP1Stance NewStance)
 
 	DesiredStance = GetDesiredStance();
 	
-	UE_LOG(LogTemp, Log,
-	   TEXT("[%s][MovementComponent] DesiredStance=%s, CurrentStance=%s"),
-	   CharacterOwner->HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
-	   *UEnum::GetValueAsString(DesiredStance),
-	   *UEnum::GetValueAsString(CurrentStance));
+	if (IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][MovementComponent] DesiredStance=%s, CurrentStance=%s"),
+			CharacterOwner->HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+			*UEnum::GetValueAsString(DesiredStance),
+			*UEnum::GetValueAsString(CurrentStance));
+	}
 }
 
 void UIP1CharacterMovementComponent::SetDesiredLean(EIP1Lean NewLean)
@@ -299,14 +393,16 @@ void UIP1CharacterMovementComponent::SetDesiredLean(EIP1Lean NewLean)
 
 	DesiredLean = NewLean;
 
-	const AActor* Owner = GetOwner();
-
-	UE_LOG(LogTemp, Log,
-		TEXT("[%s][MovementComponent] DesiredLean=%s"),
-		Owner && Owner->HasAuthority()
-			? TEXT("AUTHORITY")
-			: TEXT("CLIENT"),
-		*UEnum::GetValueAsString(DesiredLean));
+	if (IsMovementDebugEnabled())
+	{
+		const AActor* Owner = GetOwner();
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][MovementComponent] DesiredLean=%s"),
+			Owner && Owner->HasAuthority()
+				? TEXT("AUTHORITY")
+				: TEXT("CLIENT"),
+			*UEnum::GetValueAsString(DesiredLean));
+	}
 }
 
 void UIP1CharacterMovementComponent::ResetLeanState()
@@ -486,18 +582,20 @@ void UIP1CharacterMovementComponent::InitializeMovementSettings()
 
 	SetCrouchedHalfHeight(MovementSettings.CrouchingCapsuleHalfHeight);
 	
-	const AActor* Owner = GetOwner();
-	
-	UE_LOG(LogTemp, Log,
-		TEXT("[%s][MovementComponent] Initialized. ")
-		TEXT("Owner=%s, Stance=%s, Pace=%s, MaxSpeed=%.1f"),
-		Owner && Owner->HasAuthority()
-			? TEXT("SERVER")
-			: TEXT("CLIENT"),
-		*GetNameSafe(Owner),
-		*UEnum::GetValueAsString(CurrentStance),
-		*UEnum::GetValueAsString(CurrentPace),
-		GetMaxSpeed());
+	if (IsMovementDebugEnabled())
+	{
+		const AActor* Owner = GetOwner();
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][MovementComponent] Initialized. ")
+			TEXT("Owner=%s, Stance=%s, Pace=%s, MaxSpeed=%.1f"),
+			Owner && Owner->HasAuthority()
+				? TEXT("SERVER")
+				: TEXT("CLIENT"),
+			*GetNameSafe(Owner),
+			*UEnum::GetValueAsString(CurrentStance),
+			*UEnum::GetValueAsString(CurrentPace),
+			GetMaxSpeed());
+	}
 }
 
 // ============================================================
@@ -598,11 +696,14 @@ bool UIP1CharacterMovementComponent::EnterProne()
 
 	bIsProne = true;
 
-	UE_LOG(LogTemp, Log,
-		TEXT("[%s][MovementComponent] EnterProne succeeded"),
-		CharacterOwner->HasAuthority()
-			? TEXT("AUTHORITY")
-			: TEXT("CLIENT"));
+	if (IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][MovementComponent] EnterProne succeeded"),
+			CharacterOwner->HasAuthority()
+				? TEXT("AUTHORITY")
+				: TEXT("CLIENT"));
+	}
 
 	return true;
 }
@@ -647,12 +748,15 @@ bool UIP1CharacterMovementComponent::ExitProne(EIP1Stance TargetStance)
 
 	SetCrouchedHalfHeight(MovementSettings.CrouchingCapsuleHalfHeight);
 
-	UE_LOG(LogTemp,Log,
-		TEXT("[%s][MovementComponent] ExitProne succeeded. TargetStance=%s"),
-		CharacterOwner->HasAuthority()
-			? TEXT("AUTHORITY")
-			: TEXT("CLIENT"),
-		*UEnum::GetValueAsString(TargetStance));
+	if (IsMovementDebugEnabled())
+	{
+		UE_LOG(LogIP1Movement, Verbose,
+			TEXT("[%s][MovementComponent] ExitProne succeeded. TargetStance=%s"),
+			CharacterOwner->HasAuthority()
+				? TEXT("AUTHORITY")
+				: TEXT("CLIENT"),
+			*UEnum::GetValueAsString(TargetStance));
+	}
 
 	return true;
 }
@@ -776,16 +880,7 @@ void UIP1CharacterMovementComponent::SetCurrentPace(EIP1Pace NewPace)
 	
 	OnPaceChanged.Broadcast(PreviousPace, CurrentPace);
 	
-	const AActor* Owner = GetOwner();
-
-	UE_LOG(LogTemp, Log,
-		TEXT("[%s][MovementComponent] Owner=%s, Pace=%s -> %s"),
-		Owner && Owner->HasAuthority()
-			? TEXT("AUTHORITY")
-			: TEXT("CLIENT"),
-		*GetNameSafe(Owner),
-		*UEnum::GetValueAsString(PreviousPace),
-		*UEnum::GetValueAsString(CurrentPace));
+	LogMovementTransition(*this, TEXT("Pace"), PreviousPace, NewPace, TEXT("Pace Changed"));
 }
 
 void UIP1CharacterMovementComponent::ResolveMovementPace()
@@ -863,27 +958,7 @@ void UIP1CharacterMovementComponent::SetCurrentStance(EIP1Stance NewStance)
 	
 	OnStanceChanged.Broadcast(PreviousStance, CurrentStance);
 
-	const AActor* Owner = GetOwner();
-	
-	const UCapsuleComponent* Capsule = CharacterOwner
-		? CharacterOwner->GetCapsuleComponent()
-		: nullptr;
-
-	UE_LOG(LogTemp, Log,
-	TEXT("[%s][MovementComponent] Owner=%s, Stance=%s -> %s, DesiredStance=%s, IsProne=%d, WantsToProne=%d, CapsuleHalfHeight=%.1f, MaxSpeed=%.1f"),
-	Owner && Owner->HasAuthority()
-		? TEXT("AUTHORITY")
-		: TEXT("CLIENT"),
-	*GetNameSafe(Owner),
-	*UEnum::GetValueAsString(PreviousStance),
-	*UEnum::GetValueAsString(CurrentStance),
-	*UEnum::GetValueAsString(GetDesiredStance()),
-	bIsProne,
-	bWantsToProne,
-	Capsule
-		? Capsule->GetUnscaledCapsuleHalfHeight()
-		: 0.0f,
-	GetMaxSpeed());
+	LogMovementTransition(*this, TEXT("Stance"), PreviousStance, NewStance, TEXT("Stance Changed"));
 }
 
 void UIP1CharacterMovementComponent::ResolveMovementStance()
@@ -954,15 +1029,7 @@ void UIP1CharacterMovementComponent::SetCurrentLean(EIP1Lean NewLean)
 
 	OnLeanChanged.Broadcast(PreviousLean, CurrentLean);
 
-	const AActor* Owner = GetOwner();
-
-	UE_LOG(LogTemp, Log,
-		TEXT("[%s][MovementComponent] Lean=%s -> %s"),
-		Owner && Owner->HasAuthority()
-			? TEXT("AUTHORITY")
-			: TEXT("CLIENT"),
-		*UEnum::GetValueAsString(PreviousLean),
-		*UEnum::GetValueAsString(CurrentLean));
+	LogMovementTransition(*this, TEXT("Lean"), PreviousLean, NewLean, TEXT("Lean Changed"));
 }
 
 void UIP1CharacterMovementComponent::ResolveMovementLean(float DeltaSeconds)
@@ -1007,7 +1074,9 @@ void UIP1CharacterMovementComponent::ResolveMovementLean(float DeltaSeconds)
 
 void UIP1CharacterMovementComponent::OnRep_CurrentPace(EIP1Pace PreviousPace)
 {
+	const EIP1Pace ReplicatedPace = CurrentPace;
 	OnPaceChanged.Broadcast(PreviousPace, CurrentPace);
+	LogMovementTransition(*this, TEXT("Pace"), PreviousPace, ReplicatedPace, TEXT("Pace Replicated"));
 }
 
 void UIP1CharacterMovementComponent::OnRep_CurrentStance(EIP1Stance PreviousStance)
@@ -1016,17 +1085,16 @@ void UIP1CharacterMovementComponent::OnRep_CurrentStance(EIP1Stance PreviousStan
 
 	SynchronizeReplicatedStanceCollision();
 
+	const EIP1Stance ReplicatedStance = CurrentStance;
 	OnStanceChanged.Broadcast(PreviousStance, CurrentStance);
-
-	UE_LOG(LogTemp, Log,
-		TEXT("[CLIENT][MovementComponent] Replicated Stance=%s -> %s"),
-		*UEnum::GetValueAsString(PreviousStance),
-		*UEnum::GetValueAsString(CurrentStance));
+	LogMovementTransition(*this, TEXT("Stance"), PreviousStance, ReplicatedStance, TEXT("Stance Replicated"));
 }
 
 void UIP1CharacterMovementComponent::OnRep_CurrentLean(EIP1Lean PreviousLean)
 {
+	const EIP1Lean ReplicatedLean = CurrentLean;
 	OnLeanChanged.Broadcast(PreviousLean, CurrentLean);
+	LogMovementTransition(*this, TEXT("Lean"), PreviousLean, ReplicatedLean, TEXT("Lean Replicated"));
 }
 
 // Called every frame

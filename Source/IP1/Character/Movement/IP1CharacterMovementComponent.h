@@ -8,6 +8,8 @@
 #include "IP1MovementTypes.h"
 #include "IP1CharacterMovementComponent.generated.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogIP1Movement, Log, All);
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnPaceChanged, EIP1Pace, PreviousPace, EIP1Pace, NewPace);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnStanceChanged, EIP1Stance, PreviousStance, EIP1Stance, NewStance);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1OnLeanChanged, EIP1Lean, PreviousLean, EIP1Lean, NewLean);
@@ -47,6 +49,12 @@ class IP1_API UIP1CharacterMovementComponent : public UCharacterMovementComponen
 public:
 	// Sets default values for this component's properties
 	UIP1CharacterMovementComponent();
+
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement|Debug")
+	FString GetMovementDebugString() const;
+
+	void LogMovementState(const TCHAR* Context) const;
+	static bool IsMovementDebugEnabled();
 
 	UFUNCTION(BlueprintPure, Category = "Infantry Movement|Restrictions")
 	bool CanPerformMovementAction(EIP1InfantryAction Action) const;

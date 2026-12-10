@@ -10,6 +10,7 @@
 
 class UInputMappingContext;
 class UIP1DeploymentWidget;
+class UIP1InfantryMovementDebugWidget;
 class AIP1PlayerState;
 
 /**
@@ -42,6 +43,9 @@ protected:
 	UInputMappingContext* InputMappingContext;
 
 public:
+	UFUNCTION(Exec)
+	void ToggleInfantryMovementDebug();
+
 	
 	// Called by the server to display team selection.
 	UFUNCTION(Client, Reliable)
@@ -146,6 +150,9 @@ protected:
 	TObjectPtr<UIP1DeploymentWidget> DeploymentWidget;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UIP1InfantryMovementDebugWidget> InfantryMovementDebugWidget;
+
 	void RefreshLifeStateBinding();
 	void ShowDeathScreen();
 	void HideDeathScreen();
