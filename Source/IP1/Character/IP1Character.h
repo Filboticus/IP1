@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/Character.h"
+#include "IP1InfantryActionTypes.h"
 #include "IP1Character.generated.h"
 
 class AIP1PlayerState;
@@ -135,6 +136,9 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void ResetMovementPaceInput();
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
+	void ResetInfantryMovementInput();
 	
 	UFUNCTION(BlueprintCallable, Category = "Character|Movement")
 	void StartLeanLeft();
@@ -200,9 +204,26 @@ public:
 	
 	void UpdateLeanCamera();
 		
-	virtual bool CanJumpInternal_Implementation() const override;
+	UFUNCTION(BlueprintPure, Category = "Character|Gameplay")
+	bool IsInfantryGameplayEnabled() const;
+
+	UFUNCTION(BlueprintPure, Category = "Character|Gameplay")
+	EIP1ActionRestriction GetLifecycleRestriction() const;
+
+	UFUNCTION(BlueprintPure, Category = "Character|Gameplay")
+	bool CanPerformAction(EIP1InfantryAction Action) const;
+
+	UFUNCTION(BlueprintPure, Category = "Character|Gameplay")
+	EIP1ActionRestriction GetActionRestriction(EIP1InfantryAction Action) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Gameplay")
+	bool ValidateAction(EIP1InfantryAction Action) const;
 
 protected:
+	virtual bool CanJumpInternal_Implementation() const override;
+
+	void HandleJumpInput();
+
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 	

@@ -16,6 +16,7 @@
 #include "IP1/Player/IP1PlayerState.h"
 #include "IP1/UI/IP1TeamMarkerWidget.h"
 #include "TimerManager.h"
+#include "IP1/Spawn/IP1DeploymentTypes.h"
 
 
 DEFINE_LOG_CATEGORY(LogTemplateCharacter);
@@ -118,6 +119,73 @@ bool AIP1Character::IsDead() const
 	return bIsDead;
 }
 
+EIP1ActionRestriction AIP1Character::GetLifecycleRestriction() const
+{
+	if (IsDead())
+	{
+		return EIP1ActionRestriction::Dead;
+	}
+
+	const AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
+	if (bDownedRestrictionsApplied || (CurrentPlayerState && CurrentPlayerState->IsDowned()))
+	{
+		return EIP1ActionRestriction::Downed;
+	}
+
+	if (!GetController() || !CurrentPlayerState ||
+		CurrentPlayerState->GetDeploymentState() != EIP1DeploymentState::Deployed)
+	{
+		return EIP1ActionRestriction::NotDeployed;
+	}
+
+	return EIP1ActionRestriction::None;
+}
+
+bool AIP1Character::IsInfantryGameplayEnabled() const
+{
+	return GetLifecycleRestriction() == EIP1ActionRestriction::None;
+}
+
+EIP1ActionRestriction AIP1Character::GetActionRestriction(EIP1InfantryAction Action) const
+{
+	const EIP1ActionRestriction LifecycleRestriction = GetLifecycleRestriction();
+	if (LifecycleRestriction != EIP1ActionRestriction::None)
+	{
+		return LifecycleRestriction;
+	}
+
+	const UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
+	if (!IsValid(Movement))
+	{
+		return EIP1ActionRestriction::InvalidMovementComponent;
+	}
+
+	return Movement->GetMovementActionRestriction(Action);
+}
+
+bool AIP1Character::CanPerformAction(EIP1InfantryAction Action) const
+{
+	return GetActionRestriction(Action) == EIP1ActionRestriction::None;
+}
+
+bool AIP1Character::ValidateAction(EIP1InfantryAction Action) const
+{
+	const EIP1ActionRestriction Restriction = GetActionRestriction(Action);
+	if (Restriction == EIP1ActionRestriction::None)
+	{
+		return true;
+	}
+
+	UE_LOG(LogTemp, Warning,
+		TEXT("[%s][Character] Action rejected. Character=%s, Action=%s, Reason=%s"),
+		HasAuthority() ? TEXT("AUTHORITY") : TEXT("CLIENT"),
+		*GetName(),
+		*UEnum::GetValueAsString(Action),
+		*UEnum::GetValueAsString(Restriction));
+
+	return false;
+}
+
 bool AIP1Character::CanPerformGameplayActions() const
 {
 	const AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
@@ -146,8 +214,13 @@ void AIP1Character::HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState)
 	{
 		bInputEnabledBeforeDowned = InputEnabled();
 		DisableInput(nullptr);
-		StopJumping();
-		ConsumeMovementInputVector();
+		ResetInfantryMovementInput();
+		if (UIP1CharacterMovementComponent* IP1Movement = GetIP1CharacterMovement())
+		{
+			IP1Movement->ResetLeanState();
+			UpdateLeanCamera();
+		}
+
 		Movement->StopMovementImmediately();
 		Movement->DisableMovement();
 
@@ -205,6 +278,13 @@ void AIP1Character::Die()
 
 void AIP1Character::HandleDeath()
 {
+	ResetInfantryMovementInput();
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->ResetLeanState();
+		UpdateLeanCamera();
+	}
+
 	// Stop the character from moving.
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
@@ -455,21 +535,22 @@ void AIP1Character::UpdateLeanCamera()
 	LeanOffsetRoot->SetRelativeRotation(FRotator(0.0f, 0.0f, LeanRoll));
 }
 
+void AIP1Character::HandleJumpInput()
+{
+	if (ValidateAction(EIP1InfantryAction::Jump))
+	{
+		Jump();
+	}
+}
+
 bool AIP1Character::CanJumpInternal_Implementation() const
 {
-	if (!Super::CanJumpInternal_Implementation())
-	{
-		return false;
-	}
-	
-	const UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement();
-
-	if (Movement && Movement->GetCurrentStance() != EIP1Stance::Standing)
+	if (!CanPerformAction(EIP1InfantryAction::Jump))
 	{
 		return false;
 	}
 
-	return true;
+	return Super::CanJumpInternal_Implementation();
 }
 
 // Called when the game starts or when spawned
@@ -531,7 +612,7 @@ void AIP1Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 	if(UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
 		// Jumping
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &AIP1Character::HandleJumpInput);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 
 		// Moving
@@ -692,6 +773,23 @@ void AIP1Character::RefreshDesiredMovementPace()
 	else
 	{
 		Movement->SetDesiredPace(EIP1Pace::Running);
+	}
+}
+
+void AIP1Character::ResetInfantryMovementInput()
+{
+	ResetMovementPaceInput();
+
+	bLeanLeftInputHeld = false;
+	bLeanRightInputHeld = false;
+	RefreshDesiredLean();
+
+	StopJumping();
+	ConsumeMovementInputVector();
+
+	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		Movement->ResetStanceRequest();
 	}
 }
 

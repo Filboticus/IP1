@@ -89,7 +89,7 @@ void UIP1WeaponComponent::Fire()
 {
 	Character = Cast<AIP1Character>(GetOwner());
 
-	if (!Character)
+	if (!IsValid(Character))
 	{
 		UE_LOG(LogTemp, Warning,
 		   TEXT("Fire failed: no character owner"));
@@ -103,7 +103,7 @@ void UIP1WeaponComponent::Fire()
 		Character->IsLocallyControlled(),
 		Character->HasAuthority());
 
-	if (!Character->IsLocallyControlled() || !Character->CanPerformGameplayActions())
+	if (!Character->IsLocallyControlled() || !Character->ValidateAction(EIP1InfantryAction::FireWeapon))
 	{
 		return;
 	}
@@ -196,6 +196,12 @@ void UIP1WeaponComponent::ServerFire_Implementation(FVector_NetQuantize ClientVi
 	// Resolve the character on THIS instance of the component.
 	Character = Cast<AIP1Character>(GetOwner());
 
+	if (!IsValid(Character) || !Character->HasAuthority())
+	{
+		UE_LOG(LogTemp, Error, TEXT("ServerFire rejected: invalid character or no authority"));
+		return;
+	}
+
 	AActor* ComponentOwner = GetOwner();
 
 	UE_LOG(LogTemp, Error,
@@ -240,13 +246,7 @@ void UIP1WeaponComponent::ServerFire_Implementation(FVector_NetQuantize ClientVi
 	}
 
 	
-	if (!Character || !Character->HasAuthority())
-	{
-		UE_LOG(LogTemp, Error, TEXT("ServerFire rejected: invalid character or no authority"));
-		return;
-	}
-
-	if (!Character->CanPerformGameplayActions())
+	if (!Character->ValidateAction(EIP1InfantryAction::FireWeapon))
 	{
 		return;
 	}

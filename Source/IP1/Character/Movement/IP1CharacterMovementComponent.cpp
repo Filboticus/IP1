@@ -3,7 +3,7 @@
 
 #include "IP1CharacterMovementComponent.h"
 
-#include "GameFramework/Character.h"
+#include "IP1/Character/IP1Character.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/CapsuleComponent.h"
 
@@ -22,6 +22,135 @@ UIP1CharacterMovementComponent::UIP1CharacterMovementComponent()
 	
 	// Network Prediction
 	SetNetworkMoveDataContainer(IP1NetworkMoveDataContainer);
+}
+
+bool UIP1CharacterMovementComponent::CanPerformMovementAction(EIP1InfantryAction Action) const
+{
+	return GetMovementActionRestriction(Action) == EIP1ActionRestriction::None;
+}
+
+EIP1ActionRestriction UIP1CharacterMovementComponent::GetMovementActionRestriction(EIP1InfantryAction Action) const
+{
+	using ERestriction = EIP1ActionRestriction;
+	using EAction = EIP1InfantryAction;
+
+	if (!IsValid(CharacterOwner) || !HasValidData())
+	{
+		return ERestriction::InvalidCharacter;
+	}
+
+	if (MovementMode == MOVE_None)
+	{
+		return ERestriction::MovementDisabled;
+	}
+
+	if (UpdatedComponent->IsSimulatingPhysics())
+	{
+		return ERestriction::MovementDisabled;
+	}
+
+	switch (Action)
+	{
+	case EAction::Move:
+		return ERestriction::None;
+
+	case EAction::Walk:
+	case EAction::Run:
+	case EAction::Sprint:
+	{
+		if (!IsMovingOnGround())
+		{
+			return ERestriction::Airborne;
+		}
+
+		if (Action != EAction::Walk && CurrentStance != EIP1Stance::Standing)
+		{
+			return ERestriction::InvalidStance;
+		}
+
+		if (Action == EAction::Sprint && !IsMovingForward())
+		{
+			return ERestriction::InvalidPace;
+		}
+
+		return ERestriction::None;
+	}
+
+	case EAction::Stand:
+	case EAction::Crouch:
+	case EAction::Prone:
+		return IsMovingOnGround() ? ERestriction::None : ERestriction::Airborne;
+
+	case EAction::Lean:
+	{
+		if (!IsMovingOnGround())
+		{
+			return ERestriction::Airborne;
+		}
+
+		if (IsProne())
+		{
+			return ERestriction::InvalidStance;
+		}
+
+		if (IsSprinting())
+		{
+			return ERestriction::Sprinting;
+		}
+
+		return ERestriction::None;
+	}
+
+	case EAction::Jump:
+	{
+		if (!IsMovingOnGround())
+		{
+			return ERestriction::Airborne;
+		}
+
+		if (CurrentStance != EIP1Stance::Standing || IsCrouching())
+		{
+			return ERestriction::InvalidStance;
+		}
+
+		if (IsLeaning())
+		{
+			return ERestriction::Leaning;
+		}
+
+		return ERestriction::None;
+	}
+
+	case EAction::AimDownSights:
+	case EAction::FireWeapon:
+	case EAction::Reload:
+	case EAction::SwitchWeapon:
+	case EAction::UseEquipment:
+	case EAction::Interact:
+	case EAction::UseMedicalItem:
+	{
+		if (!IsMovingOnGround())
+		{
+			return ERestriction::Airborne;
+		}
+
+		if (IsSprinting())
+		{
+			return ERestriction::Sprinting;
+		}
+
+		if (Action == EAction::UseMedicalItem && IsLeaning())
+		{
+			return ERestriction::Leaning;
+		}
+
+		return ERestriction::None;
+	}
+
+	case EAction::None:
+	default:
+		return ERestriction::InvalidAction;
+	}
 }
 
 void UIP1CharacterMovementComponent::SynchronizeMovementStance()
@@ -79,8 +208,11 @@ void UIP1CharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float
 	if (const FCharacterNetworkMoveData* MoveData = GetCurrentNetworkMoveData())
 	{
 		const FIP1CharacterNetworkMoveData* IP1MoveData = static_cast<const FIP1CharacterNetworkMoveData*>(MoveData);
+		const AIP1Character* IP1Character = Cast<AIP1Character>(CharacterOwner);
 
-		SetDesiredLean(IP1MoveData->DesiredLean);
+		SetDesiredLean(IP1Character && !IP1Character->CanPerformGameplayActions()
+			? EIP1Lean::None
+			: IP1MoveData->DesiredLean);
 	}
 	
 	Super::MoveAutonomous(ClientTimeStamp, DeltaTime, CompressedFlags, NewAccel);
@@ -92,96 +224,17 @@ void UIP1CharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float
 
 bool UIP1CharacterMovementComponent::CanSprint() const
 {
-	if (!IsValid(CharacterOwner))
-	{
-		return false;
-	}
-
-	// Must be standing.
-	if (CurrentStance != EIP1Stance::Standing)
-	{
-		return false;
-	}
-
-	// Respect native crouching state.
-	if (IsCrouching())
-	{
-		return false;
-	}
-
-	// Must be grounded.
-	if (!IsMovingOnGround())
-	{
-		return false;
-	}
-
-	// Must be requesting forward movement.
-	if (!IsMovingForward())
-	{
-		return false;
-	}
-
-	return true;
+	return CanPerformMovementAction(EIP1InfantryAction::Sprint);
 }
 
 bool UIP1CharacterMovementComponent::CanProne() const
 {
-	if (!IsValid(CharacterOwner))
-	{
-		return false;
-	}
-
-	if (!HasValidData())
-	{
-		return false;
-	}
-
-	if (!IsMovingOnGround())
-	{
-		return false;
-	}
-
-	if (UpdatedComponent->IsSimulatingPhysics())
-	{
-		return false;
-	}
-
-	return true;
+	return CanUseStance(EIP1Stance::Prone);
 }
 
 bool UIP1CharacterMovementComponent::CanLean() const
 {
-	if (!IsValid(CharacterOwner))
-	{
-		return false;
-	}
-
-	if (!HasValidData())
-	{
-		return false;
-	}
-
-	if (!IsMovingOnGround())
-	{
-		return false;
-	}
-
-	if (IsProne())
-	{
-		return false;
-	}
-
-	if (IsSprinting())
-	{
-		return false;
-	}
-
-	if (UpdatedComponent->IsSimulatingPhysics())
-	{
-		return false;
-	}
-
-	return true;
+	return CanPerformMovementAction(EIP1InfantryAction::Lean);
 }
 
 void UIP1CharacterMovementComponent::SetDesiredPace(EIP1Pace NewPace)
@@ -256,6 +309,20 @@ void UIP1CharacterMovementComponent::SetDesiredLean(EIP1Lean NewLean)
 		*UEnum::GetValueAsString(DesiredLean));
 }
 
+void UIP1CharacterMovementComponent::ResetLeanState()
+{
+	SetDesiredLean(EIP1Lean::None);
+	CurrentLeanAlpha = 0.0f;
+	SetCurrentLean(EIP1Lean::None);
+}
+
+void UIP1CharacterMovementComponent::ResetStanceRequest()
+{
+	// Discard any queued transition and retain the physical capsule state.
+	bWantsToCrouch = IsCrouching();
+	SetProneRequest(IsProne());
+}
+
 void UIP1CharacterMovementComponent::SetProneRequest(bool bNewWantsToProne)
 {
 	bWantsToProne = bNewWantsToProne;
@@ -282,6 +349,16 @@ FNetworkPredictionData_Client* UIP1CharacterMovementComponent::GetPredictionData
 
 void UIP1CharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 {
+	const AIP1Character* IP1Character = Cast<AIP1Character>(CharacterOwner);
+	if (IP1Character && !IP1Character->CanPerformGameplayActions())
+	{
+		// In-flight moves can carry inputs sampled before the lifecycle transition.
+		Super::UpdateFromCompressedFlags(0);
+		ResetStanceRequest();
+		SetDesiredPace(EIP1Pace::Running);
+		return;
+	}
+
 	Super::UpdateFromCompressedFlags(Flags);
 	
 	// Synchronize our stance request with native crouching.
@@ -322,6 +399,16 @@ void UIP1CharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 
 void UIP1CharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
+	const AIP1Character* IP1Character = Cast<AIP1Character>(CharacterOwner);
+	if (IP1Character && !IP1Character->IsInfantryGameplayEnabled())
+	{
+		// Suspend stance transitions and clear the resolved pace and lean, keeping the requests queued.
+		SetCurrentPace(EIP1Pace::Walking);
+		SetCurrentLean(EIP1Lean::None);
+		CurrentLeanAlpha = 0.0f;
+		return;
+	}
+
 	if (bWantsToProne || bIsProne)
 	{
 		ResolveProneState();
@@ -332,7 +419,17 @@ void UIP1CharacterMovementComponent::UpdateCharacterStateBeforeMovement(float De
 		SetCrouchedHalfHeight(MovementSettings.CrouchingCapsuleHalfHeight);
 
 		// Process native crouch and uncrouch requests.
-		Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+		if (!bWantsToCrouch && IsCrouching() && !CanUseStance(EIP1Stance::Standing))
+		{
+			// Keep the capsule lowered until the queued standing request is eligible.
+			bWantsToCrouch = true;
+			Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+			bWantsToCrouch = false;
+		}
+		else
+		{
+			Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+		}
 	}
 	else
 	{
@@ -695,7 +792,19 @@ void UIP1CharacterMovementComponent::ResolveMovementPace()
 {
 	EIP1Pace ResolvedPace = DesiredPace;
 
-	if (!CanUsePace(ResolvedPace))
+	if (!IsMovingOnGround())
+	{
+		// Keep the stored walk/run fallback while ground pace changes are unavailable.
+		ResolvedPace = DesiredPace != EIP1Pace::Walking && IsStanding() && !IsCrouching()
+			? EIP1Pace::Running
+			: EIP1Pace::Walking;
+	}
+	else if (!IsStanding() || IsCrouching())
+	{
+		// The capsule transition has already resolved this frame. Keep the requested pace queued.
+		ResolvedPace = EIP1Pace::Walking;
+	}
+	else if (!CanUsePace(ResolvedPace))
 	{
 		ResolvedPace = CanUsePace(EIP1Pace::Running)
 			? EIP1Pace::Running
@@ -710,14 +819,31 @@ bool UIP1CharacterMovementComponent::CanUsePace(EIP1Pace RequestedPace) const
 	switch (RequestedPace)
 	{
 	case EIP1Pace::Walking:
-		return true;
+		return CanPerformMovementAction(EIP1InfantryAction::Walk);
 
 	case EIP1Pace::Running:
-		return CurrentStance == EIP1Stance::Standing
-			&& !IsCrouching();
+		return CanPerformMovementAction(EIP1InfantryAction::Run);
 
 	case EIP1Pace::Sprinting:
 		return CanSprint();
+
+	default:
+		return false;
+	}
+}
+
+bool UIP1CharacterMovementComponent::CanUseStance(EIP1Stance RequestedStance) const
+{
+	switch (RequestedStance)
+	{
+	case EIP1Stance::Standing:
+		return CanPerformMovementAction(EIP1InfantryAction::Stand);
+
+	case EIP1Stance::Crouching:
+		return CanPerformMovementAction(EIP1InfantryAction::Crouch);
+
+	case EIP1Stance::Prone:
+		return CanPerformMovementAction(EIP1InfantryAction::Prone);
 
 	default:
 		return false;
@@ -793,14 +919,8 @@ bool UIP1CharacterMovementComponent::CanCrouchInCurrentState() const
 		return false;
 	}
 
-	// Only permit entering crouch while grounded.
 	// Preserve an existing crouch when falling.
-	if (!IsMovingOnGround() && !IsCrouching())
-	{
-		return false;
-	}
-
-	return true;
+	return IsCrouching() || CanUseStance(EIP1Stance::Crouching);
 }
 
 void UIP1CharacterMovementComponent::ResolveProneState()
@@ -815,7 +935,7 @@ void UIP1CharacterMovementComponent::ResolveProneState()
 		return;
 	}
 
-	if (bIsProne)
+	if (bIsProne && CanUseStance(GetDesiredStance()))
 	{
 		ExitProne(GetDesiredStance());
 	}
@@ -999,8 +1119,9 @@ void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
 	Super::PrepMoveFor(InCharacter);
 	
 	UIP1CharacterMovementComponent* Movement = Cast<UIP1CharacterMovementComponent>(InCharacter->GetCharacterMovement());
+	const AIP1Character* IP1Character = Cast<AIP1Character>(InCharacter);
 
-	if (!Movement)
+	if (!Movement || (IP1Character && !IP1Character->CanPerformGameplayActions()))
 	{
 		return;
 	}

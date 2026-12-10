@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "IP1/Character/IP1InfantryActionTypes.h"
 #include "IP1MovementTypes.h"
 #include "IP1CharacterMovementComponent.generated.h"
 
@@ -46,6 +47,12 @@ class IP1_API UIP1CharacterMovementComponent : public UCharacterMovementComponen
 public:
 	// Sets default values for this component's properties
 	UIP1CharacterMovementComponent();
+
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement|Restrictions")
+	bool CanPerformMovementAction(EIP1InfantryAction Action) const;
+
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement|Restrictions")
+	EIP1ActionRestriction GetMovementActionRestriction(EIP1InfantryAction Action) const;
 	
 	void SynchronizeMovementStance();
 	
@@ -194,6 +201,10 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Infantry Movement")
 	void SetDesiredLean(EIP1Lean NewLean);
+
+	void ResetLeanState();
+
+	void ResetStanceRequest();
 	
 	void SetProneRequest(bool bNewWantsToProne);
 	
@@ -321,6 +332,8 @@ protected:
 	void ResolveMovementPace();
 
 	bool CanUsePace(EIP1Pace RequestedPace) const;
+
+	bool CanUseStance(EIP1Stance RequestedStance) const;
 	
 	void SetCurrentStance(EIP1Stance NewStance);
 
