@@ -17,17 +17,17 @@ I would use _Hell Let Loose_, _Squad 44_, and _Red Orchestra 2_ as gameplay refe
 
 ## **Development Phases**
 
-| **Phase 1** | **[[Phase 01 - Infantry Movement & Stances]]**<br>Walking, sprinting, crouching, prone, leaning, stamina<br>and movement restrictions.                 |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 2     | Weapon Handling & Firing Mechanics<br>Weapon architecture, equipping, firing modes, weapon states <br>and firing validation.                |
-| Phase 3     | **Aiming Down Sights**<br>Sight alignment, camera transitions, aiming movement modifiers <br>and weapon positioning.                        |
-| Phase 4     | **Recoil & Weapon Sway**<br>Camera recoil, visual recoil, procedural sway, breathing<br>and stance modifiers.                               |
-| Phase 5     | **Ammunition & Reloading**<br>Ammunition tracking, magazine management, reload states <br>and interruptions.                                |
-| Phase 6     | **Role-Based Weapons & Loadouts**<br>Faction-specific weapons, role definitions, loadout data <br>and equipment assignment.                 |
-| Phase 7     | **Equipment & Inventory**<br>Equipment slots, switching items, grenades, bandages, <br>ammunition supplies and utility equipment.           |
-| Phase 8     | **Damage, Suppression & Medical Systems**<br>Hit locations, damage types, suppression, bleeding, bandaging, <br>downed states and reviving. |
-| Phase 9     | **Infantry Animations**<br>Locomotion, stance transitions, weapon animations, <br>equipment animations and multiplayer presentation.        |
-| Phase 10    | **Combat Audio & Visual Feedback**<br>Weapon sounds, impacts, muzzle effects, suppression feedback <br>and combat presentation.             |
+| **1** | **[[Phase 01 - Infantry Movement & Stances]]**<br>Walking, sprinting, crouching, prone, leaning, stamina<br>and movement restrictions.      |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2     | Phase 02 - Weapon Handling & Firing Mechanics<br>Weapon architecture, equipping, firing modes, weapon states <br>and firing validation.     |
+| 3     | **Aiming Down Sights**<br>Sight alignment, camera transitions, aiming movement modifiers <br>and weapon positioning.                        |
+| 4     | **Recoil & Weapon Sway**<br>Camera recoil, visual recoil, procedural sway, breathing<br>and stance modifiers.                               |
+| 5     | **Ammunition & Reloading**<br>Ammunition tracking, magazine management, reload states <br>and interruptions.                                |
+| 6     | **Role-Based Weapons & Loadouts**<br>Faction-specific weapons, role definitions, loadout data <br>and equipment assignment.                 |
+| 7     | **Equipment & Inventory**<br>Equipment slots, switching items, grenades, bandages, <br>ammunition supplies and utility equipment.           |
+| 8     | **Damage, Suppression & Medical Systems**<br>Hit locations, damage types, suppression, bleeding, bandaging, <br>downed states and reviving. |
+| 9     | **Infantry Animations**<br>Locomotion, stance transitions, weapon animations, <br>equipment animations and multiplayer presentation.        |
+| 10    | **Combat Audio & Visual Feedback**<br>Weapon sounds, impacts, muzzle effects, suppression feedback <br>and combat presentation.             |
 
 ## Gameplay Architecture
 
