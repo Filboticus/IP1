@@ -58,6 +58,9 @@ AIP1Character::AIP1Character( const FObjectInitializer& ObjectInitializer)
 	FirstPersonCameraComponent->SetRelativeLocation(FVector::ZeroVector);
 	FirstPersonCameraComponent-> bUsePawnControlRotation = true;
 
+	FirstPersonSwayPivot = CreateDefaultSubobject<USceneComponent>(TEXT("FirstPersonSwayPivot"));
+	FirstPersonSwayPivot->SetupAttachment(FirstPersonCameraComponent);
+
 	// ==========================================
 	// FIRST PERSON MESH
 	// ==========================================
@@ -66,7 +69,7 @@ AIP1Character::AIP1Character( const FObjectInitializer& ObjectInitializer)
 	Mesh1P = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("CharacterMesh1P"));
 	Mesh1P->SetOnlyOwnerSee(true);
 	Mesh1P->SetVisibility(false);
-	Mesh1P->SetupAttachment(FirstPersonCameraComponent);
+	Mesh1P->SetupAttachment(FirstPersonSwayPivot);
 	Mesh1P->bCastDynamicShadow = false;
 	Mesh1P->CastShadow = false;
 	Mesh1P->SetRelativeLocation(FVector(-30.f, 0.f, -150.f));
@@ -121,12 +124,12 @@ bool AIP1Character::IsDead() const
 
 EIP1ActionRestriction AIP1Character::GetLifecycleRestriction() const
 {
-	if (IsDead())
+	const AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
+	if (IsDead() || (CurrentPlayerState && CurrentPlayerState->IsDead()))
 	{
 		return EIP1ActionRestriction::Dead;
 	}
 
-	const AIP1PlayerState* CurrentPlayerState = GetPlayerState<AIP1PlayerState>();
 	if (bDownedRestrictionsApplied || (CurrentPlayerState && CurrentPlayerState->IsDowned()))
 	{
 		return EIP1ActionRestriction::Downed;
@@ -196,6 +199,11 @@ void AIP1Character::HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState)
 {
 	SetFirstPersonVisibility(NewLifeState == EIP1PlayerLifeState::Alive && !IsDead());
 
+	if (NewLifeState == EIP1PlayerLifeState::Dead && !IsDead())
+	{
+		CancelWeaponActions();
+	}
+
 	// Keep downed restrictions in place until the existing death path takes over.
 	if (NewLifeState == EIP1PlayerLifeState::Dead || IsDead())
 	{
@@ -236,11 +244,7 @@ void AIP1Character::HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState)
 			EnableRagdoll();
 		}
 
-		TInlineComponentArray<UIP1WeaponComponent*> Weapons(this);
-		for (UIP1WeaponComponent* Weapon : Weapons)
-		{
-			Weapon->CancelWeaponActions();
-		}
+		CancelWeaponActions();
 		return;
 	}
 
@@ -250,6 +254,7 @@ void AIP1Character::HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState)
 	{
 		EnableInput(nullptr);
 	}
+	RefreshWeaponRestrictions();
 }
 
 void AIP1Character::Die()
@@ -278,6 +283,7 @@ void AIP1Character::Die()
 
 void AIP1Character::HandleDeath()
 {
+	CancelWeaponActions();
 	ResetInfantryMovementInput();
 	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
 	{
@@ -298,6 +304,29 @@ void AIP1Character::HandleDeath()
 	DisableInput(nullptr);
 
 	EnableRagdoll();
+}
+
+void AIP1Character::CancelWeaponActions()
+{
+	TInlineComponentArray<UIP1WeaponComponent*> Weapons(this);
+	for (UIP1WeaponComponent* Weapon : Weapons)
+	{
+		Weapon->CancelWeaponActions();
+	}
+}
+
+void AIP1Character::RefreshWeaponRestrictions()
+{
+	TInlineComponentArray<UIP1WeaponComponent*> Weapons(this);
+	for (UIP1WeaponComponent* Weapon : Weapons)
+	{
+		Weapon->RefreshWeaponRestrictions();
+	}
+}
+
+void AIP1Character::HandleDeploymentStateChanged(EIP1DeploymentState NewDeploymentState)
+{
+	RefreshWeaponRestrictions();
 }
 
 void AIP1Character::EnableRagdoll()
@@ -361,6 +390,7 @@ void AIP1Character::HandleRespawn()
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Pawn"));
+	RefreshWeaponRestrictions();
 
 	// ToDo: Reset health to maximum.
 	// ToDo: Restore weapon state and ammunition if required.
@@ -440,6 +470,27 @@ void AIP1Character::StopSprinting()
 	RefreshDesiredMovementPace();
 }
 
+void AIP1Character::HandleSprintInputStarted()
+{
+	if (WeaponComponent && WeaponComponent->IsAimingDownSights())
+	{
+		WeaponComponent->StartSteadyAim();
+	}
+	else
+	{
+		StartSprinting();
+	}
+}
+
+void AIP1Character::HandleSprintInputEnded()
+{
+	if (WeaponComponent)
+	{
+		WeaponComponent->StopSteadyAim();
+	}
+	StopSprinting();
+}
+
 void AIP1Character::ResetMovementPaceInput()
 {
 	bWalkInputHeld = false;
@@ -478,17 +529,25 @@ void AIP1Character::StopLeanRight()
 
 void AIP1Character::UpdateStanceCamera(float DeltaSeconds)
 {
-	if (!IsLocallyControlled())
+	if (!IsLocallyControlled() || !StanceCameraRoot || !GetCapsuleComponent())
 	{
 		return;
 	}
 
-	StanceCameraOffsetZ = FMath::FInterpTo(StanceCameraOffsetZ,0.0f,DeltaSeconds, StanceCameraInterpSpeed);
+	StanceCameraOffsetZ = FMath::FInterpTo(StanceCameraOffsetZ, 0.0f, DeltaSeconds, StanceCameraInterpSpeed);
 
 	if (FMath::IsNearlyZero(StanceCameraOffsetZ, 0.01f))
 	{
 		StanceCameraOffsetZ = 0.0f;
 	}
+
+	// Keep local presentation aligned with the same stance-height model used by authority.
+	// The owning camera still interpolates; the server resolves directly from movement state.
+	FVector RelativeLocation = StanceCameraRoot->GetRelativeLocation();
+	const float DesiredHeight = GetTargetCameraHeight() - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	RelativeLocation.Z = FMath::FInterpTo(RelativeLocation.Z, DesiredHeight, DeltaSeconds,
+		FMath::Max(0.1f, StanceCameraInterpSpeed));
+	StanceCameraRoot->SetRelativeLocation(RelativeLocation);
 }
 
 float AIP1Character::GetTargetCameraHeight() const
@@ -512,6 +571,32 @@ float AIP1Character::GetTargetCameraHeight() const
 	default:
 		return StandingCameraHeight;
 	}
+}
+
+FVector AIP1Character::GetAuthoritativeWeaponViewOrigin() const
+{
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	if (!Capsule)
+	{
+		return GetActorLocation();
+	}
+
+	// Camera heights are authored above the capsule base. Server stance and lean values
+	// come from movement state; this deliberately does not depend on local camera smoothing
+	// or first-person skeletal animation evaluation.
+	const float CapsuleHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	FVector Origin = GetActorLocation() + FVector(0.0f, 0.0f, GetTargetCameraHeight() - CapsuleHalfHeight);
+	if (StanceCameraRoot)
+	{
+		Origin += GetActorForwardVector() * StanceCameraRoot->GetRelativeLocation().X;
+	}
+	if (const UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
+	{
+		const FIP1MovementSettings Settings = Movement->GetMovementSettings();
+		const float ActualLean = FMath::Clamp(Movement->GetCurrentLeanAlpha(), -1.0f, 1.0f);
+		Origin += GetActorRightVector() * (ActualLean * FMath::Max(0.0f, Settings.MaxLeanDistance));
+	}
+	return Origin;
 }
 
 void AIP1Character::UpdateLeanCamera()
@@ -634,9 +719,9 @@ void AIP1Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 		
 		if (SprintAction)
 		{
-			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started,this, &AIP1Character::StartSprinting);
-			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed,this, &AIP1Character::StopSprinting);
-			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Canceled,this, &AIP1Character::StopSprinting);
+			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started, this, &AIP1Character::HandleSprintInputStarted);
+			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed, this, &AIP1Character::HandleSprintInputEnded);
+			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Canceled, this, &AIP1Character::HandleSprintInputEnded);
 		}
 		
 		if (CrouchAction)
@@ -712,11 +797,48 @@ void AIP1Character::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		BoundPlayerState->OnTeamChanged.RemoveDynamic(this, &AIP1Character::UpdateTeamMarker);
 		BoundPlayerState->OnLifeStateChanged.RemoveDynamic(this, &AIP1Character::HandleLifeStateChanged);
+		BoundPlayerState->OnDeploymentStateChanged.RemoveDynamic(this, &AIP1Character::HandleDeploymentStateChanged);
 		
 		BoundPlayerState = nullptr;
 	}
 	
 	Super::EndPlay(EndPlayReason);
+}
+
+void AIP1Character::UnPossessed()
+{
+	// Restore the camera while this pawn still has its owning controller.
+	ResetInfantryMovementInput();
+	CancelWeaponActions();
+	Super::UnPossessed();
+}
+
+void AIP1Character::NotifyControllerChanged()
+{
+	// Replicated possession loss on the owning client does not call UnPossessed.
+	if (!HasAuthority() && InputComponent && !IsLocallyControlled())
+	{
+		DestroyPlayerInputComponent();
+	}
+	Super::NotifyControllerChanged();
+	RefreshWeaponRestrictions();
+}
+
+void AIP1Character::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+	RefreshWeaponRestrictions();
+}
+
+void AIP1Character::DestroyPlayerInputComponent()
+{
+	ResetInfantryMovementInput();
+	TInlineComponentArray<UIP1WeaponComponent*> Weapons(this);
+	for (UIP1WeaponComponent* Weapon : Weapons)
+	{
+		Weapon->RemoveWeaponInput();
+	}
+	Super::DestroyPlayerInputComponent();
 }
 
 void AIP1Character::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
@@ -929,6 +1051,7 @@ void AIP1Character::RefreshTeamMarkerBinding()
 	{
 		BoundPlayerState->OnTeamChanged.RemoveDynamic(this, &AIP1Character::UpdateTeamMarker);
 		BoundPlayerState->OnLifeStateChanged.RemoveDynamic(this, &AIP1Character::HandleLifeStateChanged);
+		BoundPlayerState->OnDeploymentStateChanged.RemoveDynamic(this, &AIP1Character::HandleDeploymentStateChanged);
 	}
 	
 	BoundPlayerState = NewPlayerState;
@@ -942,6 +1065,7 @@ void AIP1Character::RefreshTeamMarkerBinding()
 		);
 
 		BoundPlayerState->OnLifeStateChanged.AddUniqueDynamic(this, &AIP1Character::HandleLifeStateChanged);
+		BoundPlayerState->OnDeploymentStateChanged.AddUniqueDynamic(this, &AIP1Character::HandleDeploymentStateChanged);
 		HandleLifeStateChanged(BoundPlayerState->GetLifeState());
 		UpdateTeamMarker(BoundPlayerState->GetTeam());
 	}
@@ -950,6 +1074,7 @@ void AIP1Character::RefreshTeamMarkerBinding()
 		HandleLifeStateChanged(EIP1PlayerLifeState::AwaitingDeployment);
 		UpdateTeamMarker(EIP1Team::None);
 	}
+	RefreshWeaponRestrictions();
 }
 
 void AIP1Character::UpdateTeamMarker(EIP1Team NewTeam)
@@ -980,5 +1105,61 @@ void AIP1Character::Tick(float DeltaSeconds)
 	UpdateStanceCamera(DeltaSeconds);
 	
 	UpdateLeanCamera();
+}
+
+void AIP1Character::SetLocalHandlingWeapon(UIP1WeaponComponent* Weapon)
+{
+	if (LocalHandlingWeapon.Get() != Weapon)
+	{
+		FirstPersonSwayPivot->SetRelativeRotation(FQuat::Identity);
+		LocalHandlingWeapon = Weapon;
+	}
+}
+
+void AIP1Character::ClearLocalHandlingSway(const UIP1WeaponComponent* Weapon)
+{
+	if ((!Weapon || LocalHandlingWeapon.Get() == Weapon) && !FirstPersonSwayPivot->GetRelativeRotation().IsZero())
+	{
+		FirstPersonSwayPivot->SetRelativeRotation(FQuat::Identity);
+	}
+}
+
+void AIP1Character::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	UIP1WeaponComponent* Weapon = LocalHandlingWeapon.Get();
+	if (Weapon && Weapon->GetLocalRecoilController() && bFindCameraComponentWhenViewTarget &&
+		FirstPersonCameraComponent->IsActive())
+	{
+		const FRotator Sway = Weapon->GetCurrentSwayOffset();
+		if (Sway.IsZero())
+		{
+			ClearLocalHandlingSway(Weapon);
+			Super::CalcCamera(DeltaTime, OutResult);
+			return;
+		}
+		// Match AActor's first-active-camera selection. Only the native first-person rig receives sway.
+		TInlineComponentArray<UCameraComponent*> Cameras(this);
+		for (UCameraComponent* Camera : Cameras)
+		{
+			if (!Camera->IsActive())
+			{
+				continue;
+			}
+			if (Camera == FirstPersonCameraComponent)
+			{
+				Camera->GetCameraView(DeltaTime, OutResult);
+				const FQuat BaseView = OutResult.Rotation.Quaternion();
+				const FQuat SwayedView = IP1WeaponHandling::ComposeSway(BaseView, Sway);
+				const FQuat CameraToWorld = Camera->GetComponentQuat();
+				const FQuat WorldOffset = SwayedView * BaseView.Inverse();
+				FirstPersonSwayPivot->SetRelativeRotation(CameraToWorld.Inverse() * WorldOffset * CameraToWorld);
+				OutResult.Rotation = SwayedView.Rotator();
+				return;
+			}
+			break;
+		}
+	}
+	ClearLocalHandlingSway(nullptr);
+	Super::CalcCamera(DeltaTime, OutResult);
 }
 

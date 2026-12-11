@@ -18,6 +18,7 @@ class UIP1WeaponComponent;
 class UWidgetComponent;
 enum class EIP1Team : uint8;
 enum class EIP1PlayerLifeState : uint8;
+enum class EIP1DeploymentState : uint8;
 struct FInputActionValue;
 
 
@@ -157,6 +158,7 @@ public:
 
 	/** Returns FirstPersonCameraComponent subobject*/
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
+	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
 	/** Health Component */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Health")
@@ -201,6 +203,9 @@ public:
 	float ProneCameraHeight = 40.0f;
 	
 	float GetTargetCameraHeight() const;
+
+	/** Server-stable weapon view origin from capsule base, resolved stance height, and collision-limited lean. */
+	FVector GetAuthoritativeWeaponViewOrigin() const;
 	
 	void UpdateLeanCamera();
 		
@@ -238,6 +243,10 @@ protected:
 	virtual void OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerState* OldPlayerState) override;
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void UnPossessed() override;
+	virtual void NotifyControllerChanged() override;
+	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode) override;
+	virtual void DestroyPlayerInputComponent() override;
 	
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 
@@ -286,6 +295,12 @@ protected:
 	
 
 private:
+	void CancelWeaponActions();
+	void RefreshWeaponRestrictions();
+	UFUNCTION()
+	void HandleDeploymentStateChanged(EIP1DeploymentState NewDeploymentState);
+	void HandleSprintInputStarted();
+	void HandleSprintInputEnded();
 	void RefreshTeamMarkerBinding();
 
 	UFUNCTION()
@@ -318,4 +333,12 @@ private:
 	TObjectPtr<AIP1PlayerState> BoundPlayerState = nullptr;
 	
 	virtual void Tick( float DeltaSeconds ) override;
+
+	friend class UIP1WeaponComponent;
+	void SetLocalHandlingWeapon(UIP1WeaponComponent* Weapon);
+	void ClearLocalHandlingSway(const UIP1WeaponComponent* Weapon);
+
+	UPROPERTY(VisibleDefaultsOnly, Category = "Camera")
+	TObjectPtr<USceneComponent> FirstPersonSwayPivot;
+	TWeakObjectPtr<UIP1WeaponComponent> LocalHandlingWeapon;
 };
