@@ -47,7 +47,8 @@ public:
 	// ========================================================
 
 	virtual float GetMaxSpeed() const override;
-	
+	virtual float GetMinAnalogSpeed() const override;
+
 	// ========================================================
 	// Movement State Getters
 	// ========================================================
@@ -342,7 +343,17 @@ protected:
 	UFUNCTION()
 	void OnRep_CurrentLean(EIP1Lean PreviousLean);
 
-private: 
+private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FIP1ADSMovementTest;
+#endif
+	friend class FSavedMove_IP1;
+	bool IsUsingADSMovementLimit() const;
+	float ApplyADSMovementLimit(float PermittedSpeed, float Cap, float DefaultCap) const;
+
+	// Set only while simulating a received or replayed move.
+	TOptional<bool> MoveADSIntent;
+
 	// Network Prediction
 	FIP1CharacterNetworkMoveDataContainer IP1NetworkMoveDataContainer;
 	

@@ -2,14 +2,17 @@
 
 
 #include "IP1Character.h"
+#include "IP1FirstPersonArmsComponent.h"
 
 #include "EnhancedInputComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/WidgetComponent.h"
+#include "DrawDebugHelpers.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "IP1/Character/Movement/IP1CharacterMovementComponent.h"
+#include "IP1/Weapons/IP1ADSAlignment.h"
 #include "IP1/Weapons/IP1WeaponComponent.h"
 #include "IP1/Character/IP1HealthComponent.h"
 #include "IP1/GameModes/IP1GameMode.h"
@@ -61,15 +64,18 @@ AIP1Character::AIP1Character( const FObjectInitializer& ObjectInitializer)
 	FirstPersonSwayPivot = CreateDefaultSubobject<USceneComponent>(TEXT("FirstPersonSwayPivot"));
 	FirstPersonSwayPivot->SetupAttachment(FirstPersonCameraComponent);
 
+	FirstPersonADSPivot = CreateDefaultSubobject<USceneComponent>(TEXT("FirstPersonADSPivot"));
+	FirstPersonADSPivot->SetupAttachment(FirstPersonSwayPivot);
+
 	// ==========================================
 	// FIRST PERSON MESH
 	// ==========================================
 	
 	// Create a mesh component that will be used when being viewed from a '1st person' view (when controlling this pawn)
-	Mesh1P = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("CharacterMesh1P"));
+	Mesh1P = CreateDefaultSubobject<UIP1FirstPersonArmsComponent>(TEXT("CharacterMesh1P"));
 	Mesh1P->SetOnlyOwnerSee(true);
 	Mesh1P->SetVisibility(false);
-	Mesh1P->SetupAttachment(FirstPersonSwayPivot);
+	Mesh1P->SetupAttachment(FirstPersonADSPivot);
 	Mesh1P->bCastDynamicShadow = false;
 	Mesh1P->CastShadow = false;
 	Mesh1P->SetRelativeLocation(FVector(-30.f, 0.f, -150.f));
@@ -306,12 +312,16 @@ void AIP1Character::HandleDeath()
 	EnableRagdoll();
 }
 
-void AIP1Character::CancelWeaponActions()
+void AIP1Character::CancelWeaponActions(bool bResetADSPresentation)
 {
 	TInlineComponentArray<UIP1WeaponComponent*> Weapons(this);
 	for (UIP1WeaponComponent* Weapon : Weapons)
 	{
 		Weapon->CancelWeaponActions();
+		if (bResetADSPresentation)
+		{
+			Weapon->ResetADSPresentation();
+		}
 	}
 }
 
@@ -472,9 +482,9 @@ void AIP1Character::StopSprinting()
 
 void AIP1Character::HandleSprintInputStarted()
 {
-	if (WeaponComponent && WeaponComponent->IsAimingDownSights())
+	if (UIP1WeaponComponent* Weapon = GetAimWeapon(); IsValid(Weapon) && Weapon->IsAimingDownSights())
 	{
-		WeaponComponent->StartSteadyAim();
+		Weapon->StartSteadyAim();
 	}
 	else
 	{
@@ -484,9 +494,9 @@ void AIP1Character::HandleSprintInputStarted()
 
 void AIP1Character::HandleSprintInputEnded()
 {
-	if (WeaponComponent)
+	if (UIP1WeaponComponent* Weapon = GetAimWeapon(); IsValid(Weapon))
 	{
-		WeaponComponent->StopSteadyAim();
+		Weapon->StopSteadyAim();
 	}
 	StopSprinting();
 }
@@ -619,11 +629,7 @@ void AIP1Character::UpdateLeanCamera()
 
 	const float LeanOffset = LeanAlpha * Settings.MaxLeanDistance;
 
-	const float LeanRoll = LeanAlpha * Settings.MaxLeanAngle;
-
 	LeanOffsetRoot->SetRelativeLocation(FVector(0.0f, LeanOffset, 0.0f));
-
-	LeanOffsetRoot->SetRelativeRotation(FRotator(0.0f, 0.0f, LeanRoll));
 }
 
 void AIP1Character::HandleJumpInput()
@@ -791,6 +797,7 @@ void AIP1Character::OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerSt
 
 void AIP1Character::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SetLocalHandlingWeapon(nullptr);
 	GetWorldTimerManager().ClearTimer(RagdollSleepTimerHandle);
 
 	if (IsValid(BoundPlayerState))
@@ -809,7 +816,7 @@ void AIP1Character::UnPossessed()
 {
 	// Restore the camera while this pawn still has its owning controller.
 	ResetInfantryMovementInput();
-	CancelWeaponActions();
+	CancelWeaponActions(true);
 	Super::UnPossessed();
 }
 
@@ -1105,14 +1112,72 @@ void AIP1Character::Tick(float DeltaSeconds)
 	UpdateStanceCamera(DeltaSeconds);
 	
 	UpdateLeanCamera();
+
+#if ENABLE_DRAW_DEBUG
+	if (const UIP1WeaponComponent* Weapon = LocalHandlingWeapon.Get(); Weapon &&
+		(Weapon->bDrawADSAlignmentDebug || Weapon->bLogADSAlignmentDebug))
+	{
+		Weapon->DebugADSAlignment();
+	}
+#endif
+}
+
+UIP1WeaponComponent* AIP1Character::GetAimWeapon() const
+{
+	// The built-in weapon is equipped on authority even without local input setup.
+	return EquippedAimWeapon.IsExplicitlyNull() ? WeaponComponent : EquippedAimWeapon.Get();
+}
+
+void AIP1Character::SetAimWeapon(UIP1WeaponComponent* Weapon)
+{
+	UIP1WeaponComponent* Previous = GetAimWeapon();
+	EquippedAimWeapon = Weapon;
+	if (IsValid(Previous) && Previous != Weapon)
+	{
+		Previous->ResetAimInput();
+		Previous->InterruptAiming();
+	}
 }
 
 void AIP1Character::SetLocalHandlingWeapon(UIP1WeaponComponent* Weapon)
 {
 	if (LocalHandlingWeapon.Get() != Weapon)
 	{
+		if (UIP1WeaponComponent* PreviousWeapon = LocalHandlingWeapon.Get())
+		{
+			PreviousWeapon->ResetADSPresentation();
+		}
 		FirstPersonSwayPivot->SetRelativeRotation(FQuat::Identity);
+		SetFirstPersonADSRelativeTransform(FTransform::Identity);
 		LocalHandlingWeapon = Weapon;
+		Mesh1P->MarkRenderTransformDirty();
+	}
+}
+
+void AIP1Character::UpdateFirstPersonADS(const UIP1WeaponComponent& Weapon)
+{
+	if (LocalHandlingWeapon.Get() != &Weapon)
+	{
+		return;
+	}
+
+	// The layer's neutral transform is identity directly under the solver's sway frame.
+	const float Alpha = Weapon.GetADSAlpha();
+	FTransform Correction;
+	const FTransform Relative = Alpha > 0.0f && Weapon.TryGetADSAlignmentTransform(Correction)
+		? IP1ADSAlignment::BlendCorrection(Correction, Alpha)
+		: FTransform::Identity;
+	SetFirstPersonADSRelativeTransform(Relative);
+}
+
+void AIP1Character::SetFirstPersonADSRelativeTransform(const FTransform& Relative)
+{
+	// A plain scene node has no physics to move. Write in parent space so the hip
+	// endpoint is exact even when the rotated sway parent makes a world round-trip lossy.
+	if (IsValid(FirstPersonADSPivot) && !FirstPersonADSPivot->GetRelativeTransform().Equals(Relative, 0.0))
+	{
+		FirstPersonADSPivot->SetRelativeTransform_Direct(Relative);
+		FirstPersonADSPivot->UpdateComponentToWorld();
 	}
 }
 
@@ -1126,18 +1191,34 @@ void AIP1Character::ClearLocalHandlingSway(const UIP1WeaponComponent* Weapon)
 
 void AIP1Character::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
-	UIP1WeaponComponent* Weapon = LocalHandlingWeapon.Get();
-	if (Weapon && Weapon->GetLocalRecoilController() && bFindCameraComponentWhenViewTarget &&
-		FirstPersonCameraComponent->IsActive())
+	if (bFindCameraComponentWhenViewTarget && FirstPersonCameraComponent->IsActive())
 	{
-		const FRotator Sway = Weapon->GetCurrentSwayOffset();
-		if (Sway.IsZero())
+		const UIP1CharacterMovementComponent* Movement = IsLocallyControlled() ? GetIP1CharacterMovement() : nullptr;
+		const float LeanAlpha = Movement ? FMath::Clamp(Movement->GetCurrentLeanAlpha(), -1.0f, 1.0f) : 0.0f;
+		float ViewRoll = 0.0f;
+		float WeaponRoll = 0.0f;
+		if (!FMath::IsNearlyZero(LeanAlpha))
 		{
-			ClearLocalHandlingSway(Weapon);
+			const FIP1MovementSettings Settings = Movement->GetMovementSettings();
+			const float MaxViewRoll = FMath::IsFinite(Settings.MaxLeanAngle) ? Settings.MaxLeanAngle : 0.0f;
+			const float MaxWeaponRoll = FMath::IsFinite(Settings.MaxLeanWeaponRoll) ? Settings.MaxLeanWeaponRoll : 0.0f;
+			ViewRoll = LeanAlpha * FMath::Clamp(MaxViewRoll, 0.0f, 45.0f);
+			WeaponRoll = LeanAlpha * FMath::Clamp(MaxWeaponRoll, 0.0f, 45.0f);
+		}
+
+		const UIP1WeaponComponent* Weapon = LocalHandlingWeapon.Get();
+		const bool bLocalWeapon = Weapon && Weapon->GetLocalRecoilController();
+		const FRotator Sway = bLocalWeapon ? Weapon->GetCurrentSwayOffset() : FRotator::ZeroRotator;
+		const FRotator Shake = bLocalWeapon ? Weapon->GetCameraShakeOffset() : FRotator::ZeroRotator;
+		if (Sway.IsZero() && Shake.IsZero() && ViewRoll == 0.0f && WeaponRoll == 0.0f)
+		{
+			ClearLocalHandlingSway(nullptr);
 			Super::CalcCamera(DeltaTime, OutResult);
 			return;
 		}
-		// Match AActor's first-active-camera selection. Only the native first-person rig receives sway.
+
+		// Match AActor's first-active-camera selection. Apply first-person effects after
+		// GetCameraView resolves the controller rotation.
 		TInlineComponentArray<UCameraComponent*> Cameras(this);
 		for (UCameraComponent* Camera : Cameras)
 		{
@@ -1150,10 +1231,13 @@ void AIP1Character::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 				Camera->GetCameraView(DeltaTime, OutResult);
 				const FQuat BaseView = OutResult.Rotation.Quaternion();
 				const FQuat SwayedView = IP1WeaponHandling::ComposeSway(BaseView, Sway);
+				const FQuat RolledView = SwayedView * FRotator(0.0, 0.0, ViewRoll).Quaternion();
+				// Bank the rig about the view axis so ADS stays centered.
+				const FQuat RolledRig = RolledView * FRotator(0.0, 0.0, WeaponRoll).Quaternion();
 				const FQuat CameraToWorld = Camera->GetComponentQuat();
-				const FQuat WorldOffset = SwayedView * BaseView.Inverse();
+				const FQuat WorldOffset = RolledRig * BaseView.Inverse();
 				FirstPersonSwayPivot->SetRelativeRotation(CameraToWorld.Inverse() * WorldOffset * CameraToWorld);
-				OutResult.Rotation = SwayedView.Rotator();
+				OutResult.Rotation = (RolledView * Shake.Quaternion()).Rotator();
 				return;
 			}
 			break;

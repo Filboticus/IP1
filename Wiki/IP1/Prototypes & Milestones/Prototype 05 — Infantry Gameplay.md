@@ -20,7 +20,7 @@ I would use _Hell Let Loose_, _Squad 44_, and _Red Orchestra 2_ as gameplay refe
 | 1   | [[Phase 01 - Infantry Movement & Stances]]<br>Walking, sprinting, crouching, prone, leaning, stamina<br>and movement restrictions.          |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2   | [[Phase 02 - Weapon-Handling-and-Fire-Mechanics]]<br>Weapon architecture, equipping, firing modes, weapon states <br>and firing validation. |
-| 3   | **Aiming Down Sights**<br>Sight alignment, camera transitions, aiming movement modifiers <br>and weapon positioning.                        |
+| 3   | **[[Phase 03 - Aiming Down Sights]]**<br>Sight alignment, camera transitions, aiming movement modifiers <br>and weapon positioning.         |
 | 4   | **Recoil & Weapon Sway**<br>Camera recoil, visual recoil, procedural sway, breathing<br>and stance modifiers.                               |
 | 5   | **Ammunition & Reloading**<br>Ammunition tracking, magazine management, reload states <br>and interruptions.                                |
 | 6   | **Role-Based Weapons & Loadouts**<br>Faction-specific weapons, role definitions, loadout data <br>and equipment assignment.                 |

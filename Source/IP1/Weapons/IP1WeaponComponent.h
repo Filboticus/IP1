@@ -213,6 +213,28 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon|Aiming")
 	bool IsSteadyAiming() const;
 
+	UPROPERTY(EditAnywhere, Category = "Weapon|Aiming|Presentation")
+	FIP1WeaponADSSettings ADSSettings;
+
+	UFUNCTION(BlueprintPure, Category = "Weapon|Aiming|Presentation")
+	FIP1WeaponADSSettings GetADSSettings() const;
+
+	/** Owning player's presentation blend, from hip fire (0) to ADS or steady aim (1). */
+	UFUNCTION(BlueprintPure, Category = "Weapon|Aiming|Presentation")
+	float GetADSAlpha() const { return ADSAlpha; }
+
+	/** Whether the local weapon and first-person rig can produce a full ADS correction. */
+	UFUNCTION(BlueprintPure, Category = "Weapon|Aiming")
+	bool HasValidADSSightReference() const;
+
+	/**
+	 * Full-ADS rigid delta in FirstPersonSwayPivot local space, from the evaluated sight and grip at hip.
+	 * Compose ArmsBaselineRelative * OutCorrection to get the full-ADS arms-relative target.
+	 * Available for the locally equipped weapon. Failure returns identity.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Weapon|Aiming")
+	bool TryGetADSAlignmentTransform(FTransform& OutCorrection) const;
+
 	/** Server-accepted aim mode, replicated to relevant clients. */
 	UFUNCTION(BlueprintPure, Category = "Weapon|Aiming")
 	EIP1AimMode GetAuthoritativeAimMode() const { return AuthoritativeAimMode; }
@@ -241,6 +263,7 @@ protected:
 	/** Ends gameplay for this component. */
 	UFUNCTION()
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnAttachmentChanged() override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	// Executed by the server, not the client.
@@ -270,6 +293,14 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Firing|Debug")
 	bool bDrawShotDebug = false;
+
+	/** Draw camera and evaluated sight axes for the local player in development builds. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Aiming|Debug")
+	bool bDrawADSAlignmentDebug = false;
+
+	/** Log local camera, sight, ADS pivot and visibility values twice per second. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Aiming|Debug")
+	bool bLogADSAlignmentDebug = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0.01"))
 	float FireInterval = 0.30f;
@@ -318,7 +349,8 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat | Aiming", meta = (ClampMin = "1", ClampMax = "170"))
 	float ADSZoomedFOV = 80.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat | Aiming", meta = (ClampMin = "0.01"))
+	// Steady-aim zoom completes a full blend in 3 / ZoomInterSpeed seconds.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat | Aiming", meta = (ClampMin = "0.01", ToolTip = "Steady-aim zoom speed. A full blend takes 3 / speed seconds. Hip-to-ADS timing comes from ADS Settings."))
 	float ZoomInterSpeed = 12.0f;
 	
 	FTimerHandle FireTimerHandle;
@@ -328,10 +360,14 @@ protected:
 
 private:
 	friend class AIP1Character;
+	friend class UIP1CharacterMovementComponent;
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FIP1WeaponFireModesTest;
 	friend class FIP1WeaponRecoilTest;
 	friend class FIP1WeaponHandlingTest;
+	friend class FIP1WeaponADSPresentationTest;
+	friend class FIP1WeaponADSFlowTest;
+	friend class FIP1ADSReferenceTest;
 #endif
 
 	void UpdateHandlingTargets();
@@ -353,8 +389,10 @@ private:
 	void UpdateRecoil();
 	void AdvanceVisualRecoil(double Now);
 	void ClearRecoil();
+	void MarkVisualRecoilTransformDirty();
 	void ObserveRecoilLook(const FRotator& CurrentView);
 	APlayerController* GetLocalRecoilController() const;
+	FRotator GetCameraShakeOffset() const;
 	FVector2D ApplyAimRecoilDelta(APlayerController& Controller, const FVector2D& Delta);
 
 	FVector2D AimRecoilOffset = FVector2D::ZeroVector;
@@ -369,6 +407,9 @@ private:
 	double LastRecoilUpdateTime = 0.0;
 	double LastVisualRecoilUpdateTime = 0.0;
 	double AimRecoveryStartTime = 0.0;
+	FRotator ActiveCameraShakeAmplitude = FRotator::ZeroRotator;
+	double CameraShakeStartTime = 0.0;
+	double CameraShakeEndTime = 0.0;
 
 	bool ReadLocalShot(FVector& ViewLocation, FVector& ShotDirection, bool bPlayDryFire);
 	void PlayShotFeedback(float Cooldown);
@@ -499,11 +540,40 @@ private:
 	void SetAuthoritativeAimMode(EIP1AimMode NewMode);
 	void SetLocalAimMode(EIP1AimMode NewMode);
 	void RefreshAimBlueprintProperties(EIP1AimMode Mode);
-	void InterruptAiming(bool bResetCamera);
+	void InterruptAiming();
 	void ResetAimInput();
 	void RefreshAimUpdateTimer();
 	void UpdateAiming();
-	void UpdateTargetFOV(EIP1AimMode Mode, bool bSnap = false);
+	bool HasLocalADSPresentation() const;
+#if ENABLE_DRAW_DEBUG
+	void DebugADSAlignment() const;
+	mutable double NextADSAlignmentLogTime = 0.0;
+#endif
+	void RetargetADSPresentation(EIP1AimMode Mode, double Now);
+	void AdvanceADSPresentation(double Now);
+	void ApplyLocalADSPresentation();
+	void ApplyADSPresentation(UCameraComponent* Camera) const;
+	void ResetADSPresentation();
+
+	UPROPERTY(Transient)
+	float ADSAlpha = 0.0f;
+
+	struct FPresentationBlend
+	{
+		void Retarget(float NewTarget, double Now, double FullDuration);
+		float Sample(double Now) const;
+
+		float Start = 0.0f;
+		float Target = 0.0f;
+		double StartTime = 0.0;
+		double Duration = 0.0;
+	};
+
+	FPresentationBlend ADSBlend;
+	FPresentationBlend SteadyAimBlend;
+	float SteadyAimAlpha = 0.0f;
+	// Only the weapon that applied local FOV may restore it after possession changes.
+	TWeakObjectPtr<UCameraComponent> PresentationCamera;
 
 	EIP1AimMode LocalAimMode = EIP1AimMode::None;
 	uint32 LatestAimRequest = 0;
@@ -511,8 +581,6 @@ private:
 	uint32 AimInterruptionGeneration = 0;
 	bool bADSInputHeld = false;
 	bool bSteadyAimInputHeld = false;
-	bool bInterpolatingFOV = false;
-	float TargetFOV = 90.0f;
-	double LastAimUpdateTime = 0.0;
+	bool bRequiresAimAttachment = false;
 	FTimerHandle AimUpdateTimer;
 };

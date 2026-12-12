@@ -53,6 +53,8 @@ public:
 	/** Weapon Component */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (AllowPrivateAccess = "true"))
 	UIP1WeaponComponent* WeaponComponent;
+
+	UIP1WeaponComponent* GetAimWeapon() const;
 	
 	/*
 	 ***** Death State *****
@@ -295,7 +297,7 @@ protected:
 	
 
 private:
-	void CancelWeaponActions();
+	void CancelWeaponActions(bool bResetADSPresentation = false);
 	void RefreshWeaponRestrictions();
 	UFUNCTION()
 	void HandleDeploymentStateChanged(EIP1DeploymentState NewDeploymentState);
@@ -335,10 +337,19 @@ private:
 	virtual void Tick( float DeltaSeconds ) override;
 
 	friend class UIP1WeaponComponent;
+	friend class UIP1FirstPersonArmsComponent;
+	void SetAimWeapon(UIP1WeaponComponent* Weapon);
 	void SetLocalHandlingWeapon(UIP1WeaponComponent* Weapon);
 	void ClearLocalHandlingSway(const UIP1WeaponComponent* Weapon);
+	void UpdateFirstPersonADS(const UIP1WeaponComponent& Weapon);
+	void SetFirstPersonADSRelativeTransform(const FTransform& Relative);
 
 	UPROPERTY(VisibleDefaultsOnly, Category = "Camera")
 	TObjectPtr<USceneComponent> FirstPersonSwayPivot;
+
+	UPROPERTY(VisibleDefaultsOnly, Category = "Camera")
+	TObjectPtr<USceneComponent> FirstPersonADSPivot;
+
 	TWeakObjectPtr<UIP1WeaponComponent> LocalHandlingWeapon;
+	TWeakObjectPtr<UIP1WeaponComponent> EquippedAimWeapon;
 };

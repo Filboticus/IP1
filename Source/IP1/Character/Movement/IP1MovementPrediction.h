@@ -11,11 +11,15 @@ public:
 
 	using Super = FSavedMove_Character;
 
+	static constexpr uint8 ADSMovementFlag = FLAG_Custom_3;
+
 	uint8 bSavedWantsToWalk : 1;
 
 	uint8 bSavedWantsToSprint : 1;
 
 	uint8 bSavedWantsToProne : 1;
+
+	bool bSavedADSMovement = false;
 
 	EIP1Lean SavedDesiredLean = EIP1Lean::None;
 

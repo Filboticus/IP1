@@ -2,6 +2,7 @@
 
 
 #include "IP1WeaponComponent.h"
+#include "IP1ADSAlignment.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -23,6 +24,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 
+#if ENABLE_DRAW_DEBUG
+DEFINE_LOG_CATEGORY_STATIC(LogIP1ADSAlignment, Log, All);
+#endif
+
 namespace
 {
 	constexpr float MinWeaponTimerDelay = 0.01f;
@@ -30,6 +35,37 @@ namespace
 	float SafeWeaponDuration(float Duration, float DefaultDuration)
 	{
 		return FMath::IsFinite(Duration) ? FMath::Max(MinWeaponTimerDelay, Duration) : DefaultDuration;
+	}
+
+	template <typename T>
+	T SafeADSValue(T Value, T Min, T Max, T Default)
+	{
+		return FMath::IsFinite(Value) ? FMath::Clamp(Value, Min, Max) : Default;
+	}
+
+	const FName GripSocket(TEXT("GripPoint"));
+
+	bool TryGetEvaluatedSocket(const USkeletalMeshComponent& Component, FName SocketName, FTransform& OutSocket)
+	{
+		FTransform SocketInBone;
+		int32 BoneIndex = INDEX_NONE;
+		const TArray<FTransform>& Pose = Component.GetComponentSpaceTransforms();
+		if (SocketName.IsNone() || !Component.GetSocketInfoByName(SocketName, SocketInBone, BoneIndex) ||
+			!Pose.IsValidIndex(BoneIndex) || !IP1ADSAlignment::IsRigidTransform(SocketInBone) ||
+			!IP1ADSAlignment::IsRigidTransform(Pose[BoneIndex]))
+		{
+			return false;
+		}
+
+		// Keep the live socket in mesh space, independent of the ADS pivot and render recoil.
+		OutSocket = SocketInBone * Pose[BoneIndex];
+		return IP1ADSAlignment::IsRigidTransform(OutSocket);
+	}
+
+	bool HasRigidRelativeTransform(const USceneComponent& Component)
+	{
+		return !Component.IsUsingAbsoluteLocation() && !Component.IsUsingAbsoluteRotation() &&
+			!Component.IsUsingAbsoluteScale() && IP1ADSAlignment::IsRigidTransform(Component.GetRelativeTransform());
 	}
 
 	constexpr double RecoilTolerance = 0.001;
@@ -94,12 +130,13 @@ bool UIP1WeaponComponent::EquipWeapon(AIP1Character* TargetCharacter)
 	// Re-equipping must not accumulate input bindings.
 	RemoveWeaponInput();
 
-	const FName GripSocket(TEXT("GripPoint"));
 	if (GetAttachParent() != Character->GetMesh1P() || GetAttachSocketName() != GripSocket)
 	{
 		FAttachmentTransformRules AttachmentRules(EAttachmentRule::SnapToTarget, true);
 		AttachToComponent(Character->GetMesh1P(), AttachmentRules, GripSocket);
 	}
+	bRequiresAimAttachment = true;
+	Character->SetAimWeapon(this);
 
 	// Add the weapon as an instance component to the character
 	if (!Character->GetInstanceComponents().Contains(this))
@@ -114,8 +151,8 @@ bool UIP1WeaponComponent::EquipWeapon(AIP1Character* TargetCharacter)
 		if (!IsNetMode(NM_DedicatedServer))
 		{
 			Character->SetLocalHandlingWeapon(this);
+			ApplyLocalADSPresentation();
 		}
-		UpdateTargetFOV(LocalAimMode, true);
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
 		{
 			// Set the priority of the mapping to 1, so that it overrides the Jump action with the Fire action when using touch input
@@ -180,6 +217,7 @@ void UIP1WeaponComponent::OnRep_IsEquipped()
 {
 	if (!bIsEquipped)
 	{
+		ResetADSPresentation();
 		CancelWeaponActions();
 		RemoveWeaponInput();
 		DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
@@ -300,7 +338,7 @@ bool UIP1WeaponComponent::ReadLocalShot(FVector& ViewLocation, FVector& ShotDire
 	{
 		FMinimalViewInfo CurrentView;
 		Camera->GetCameraView(0.0f, CurrentView);
-		ViewRotation = CurrentView.Rotation; // CalcCamera adds sway after this raw camera snapshot.
+		ViewRotation = CurrentView.Rotation; // CalcCamera adds presentation effects after this raw camera snapshot.
 	}
 	ShotDirection = ViewRotation.Vector();
 	return !ViewLocation.ContainsNaN() && !ShotDirection.ContainsNaN() && !ShotDirection.IsNearlyZero();
@@ -618,10 +656,20 @@ bool UIP1WeaponComponent::TryServerShot(FVector ClientViewLocation, FVector Clie
 	MuzzleLocation += AimFrameRotation.RotateVector(SafeFallback);
 	if (!MuzzleSocketName.IsNone() && DoesSocketExist(MuzzleSocketName))
 	{
-		const FTransform SocketTransform = GetSocketTransform(MuzzleSocketName, RTS_World);
-		if (!SocketTransform.GetLocation().ContainsNaN())
+		FVector SocketLocation = GetSocketLocation(MuzzleSocketName);
+		const USceneComponent* ADSLayer = OwnerCharacter->FirstPersonADSPivot;
+		const USceneComponent* Arms = OwnerCharacter->GetMesh1P();
+		if (IsValid(ADSLayer) && IsValid(Arms) && GetAttachParent() == Arms && Arms->GetAttachParent() == ADSLayer &&
+			IsValid(ADSLayer->GetAttachParent()) && !ADSLayer->GetRelativeTransform().Equals(FTransform::Identity, 0.0))
 		{
-			MuzzleLocation = SocketTransform.GetLocation();
+			// A listen host shares the first-person rig with authority. Remove only the local
+			// ADS layer, retaining the evaluated pose, sway and pre-existing muzzle fallback.
+			const FVector MuzzleInLayer = ADSLayer->GetComponentTransform().InverseTransformPosition(SocketLocation);
+			SocketLocation = ADSLayer->GetAttachParent()->GetComponentTransform().TransformPosition(MuzzleInLayer);
+		}
+		if (!SocketLocation.ContainsNaN())
+		{
+			MuzzleLocation = SocketLocation;
 		}
 	}
 
@@ -763,7 +811,7 @@ void UIP1WeaponComponent::CancelWeaponActions()
 	}
 
 	ResetAimInput();
-	InterruptAiming(true);
+	InterruptAiming();
 	ResetHandling();
 	FinishServerReload();
 	RefreshInputAvailability();
@@ -778,6 +826,12 @@ void UIP1WeaponComponent::RefreshWeaponRestrictions()
 	}
 	if (!IsLocalAimOwner())
 	{
+		if (LocalAimMode != EIP1AimMode::None)
+		{
+			ResetAimInput();
+			SetLocalAimMode(EIP1AimMode::None);
+		}
+		ResetADSPresentation();
 		if (IsValid(OwnerCharacter) && !IsNetMode(NM_DedicatedServer))
 		{
 			OwnerCharacter->ClearLocalHandlingSway(this);
@@ -820,7 +874,12 @@ void UIP1WeaponComponent::RefreshWeaponRestrictions()
 
 void UIP1WeaponComponent::HandlePaceChanged(EIP1Pace PreviousPace, EIP1Pace NewPace)
 {
-	RefreshWeaponRestrictions();
+	// Historical sprint edges must not interrupt the live weapon or its presentation.
+	if (const AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner());
+		!OwnerCharacter || !OwnerCharacter->bClientUpdating)
+	{
+		RefreshWeaponRestrictions();
+	}
 }
 
 bool UIP1WeaponComponent::CanRunServerCycle() const
@@ -972,7 +1031,7 @@ void UIP1WeaponComponent::StopSteadyAim()
 		}
 		else
 		{
-			InterruptAiming(false);
+			InterruptAiming();
 		}
 	}
 }
@@ -1025,7 +1084,8 @@ UCameraComponent* UIP1WeaponComponent::GetLocalAimCamera() const
 bool UIP1WeaponComponent::CanAim(bool bValidate) const
 {
 	const AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner());
-	return bIsEquipped && !bIsReloading && IsValid(OwnerCharacter) &&
+	return bIsEquipped && !bIsReloading && IsValid(OwnerCharacter) && OwnerCharacter->GetAimWeapon() == this &&
+		(!bRequiresAimAttachment || (GetAttachParent() == OwnerCharacter->GetMesh1P() && GetAttachSocketName() == GripSocket)) &&
 		(bValidate ? OwnerCharacter->ValidateAction(EIP1InfantryAction::AimDownSights)
 			: OwnerCharacter->CanPerformAction(EIP1InfantryAction::AimDownSights));
 }
@@ -1056,7 +1116,7 @@ void UIP1WeaponComponent::ServerRequestAim_Implementation(EIP1AimMode RequestedM
 		{
 			if (AuthoritativeAimMode != EIP1AimMode::None)
 			{
-				InterruptAiming(false);
+				InterruptAiming();
 			}
 		}
 		else if (RequestedMode == EIP1AimMode::ADS || RequestedMode == EIP1AimMode::SteadyAim)
@@ -1133,7 +1193,11 @@ void UIP1WeaponComponent::SetLocalAimMode(EIP1AimMode NewMode)
 		if (IsLocalAimOwner())
 		{
 			RefreshAimBlueprintProperties(NewMode);
-			UpdateTargetFOV(NewMode);
+			if (const UWorld* World = GetWorld(); World && HasLocalADSPresentation())
+			{
+				RetargetADSPresentation(NewMode, World->GetTimeSeconds());
+				ApplyLocalADSPresentation();
+			}
 			OnLocalAimChanged.Broadcast(NewMode);
 		}
 	}
@@ -1153,7 +1217,7 @@ void UIP1WeaponComponent::ResetAimInput()
 	bSteadyAimInputHeld = false;
 }
 
-void UIP1WeaponComponent::InterruptAiming(bool bResetCamera)
+void UIP1WeaponComponent::InterruptAiming()
 {
 	if (AActor* Owner = GetOwner(); Owner && Owner->HasAuthority())
 	{
@@ -1173,10 +1237,6 @@ void UIP1WeaponComponent::InterruptAiming(bool bResetCamera)
 		SetLocalAimMode(EIP1AimMode::None);
 	}
 
-	if (bResetCamera && bInterpolatingFOV)
-	{
-		UpdateTargetFOV(EIP1AimMode::None, true);
-	}
 	RefreshAimUpdateTimer();
 }
 
@@ -1194,6 +1254,7 @@ void UIP1WeaponComponent::BeginPlay()
 	FireInterval = SafeWeaponDuration(FireInterval, 0.30f);
 	CycleDuration = SafeWeaponDuration(CycleDuration, 0.6f);
 	ReloadDuration = SafeWeaponDuration(ReloadDuration, 8.0f);
+	ADSSettings = GetADSSettings();
 	if (UIP1CharacterMovementComponent* Movement = Character ? Character->GetIP1CharacterMovement() : nullptr)
 	{
 		Movement->OnPaceChanged.AddUniqueDynamic(this, &UIP1WeaponComponent::HandlePaceChanged);
@@ -1220,6 +1281,7 @@ void UIP1WeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		bIsEquipped = false;
 	}
+	ResetADSPresentation();
 	CancelWeaponActions();
 	RemoveWeaponInput();
 	if (UWorld* World = GetWorld())
@@ -1228,6 +1290,25 @@ void UIP1WeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 
 	Super::EndPlay(EndPlayReason);
+}
+
+void UIP1WeaponComponent::OnAttachmentChanged()
+{
+	Super::OnAttachmentChanged();
+	if (VisualTranslationOffset != FVector::ZeroVector || VisualRotationOffset != FVector::ZeroVector)
+	{
+		MarkVisualRecoilTransformDirty();
+	}
+	const AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner());
+	if (!OwnerCharacter || GetAttachParent() != OwnerCharacter->GetMesh1P() || GetAttachSocketName() != GripSocket)
+	{
+		if (LocalAimMode != EIP1AimMode::None || AuthoritativeAimMode != EIP1AimMode::None)
+		{
+			ResetAimInput();
+			InterruptAiming();
+		}
+		ResetADSPresentation();
+	}
 }
 
 void UIP1WeaponComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -1332,18 +1413,209 @@ void UIP1WeaponComponent::ResetFireDelay()
 	RefreshInputAvailability();
 }
 
-void UIP1WeaponComponent::UpdateTargetFOV(EIP1AimMode Mode, bool bSnap)
+FIP1WeaponADSSettings UIP1WeaponComponent::GetADSSettings() const
 {
-	const float SafeDefault = FMath::Clamp(FMath::IsFinite(DefaultFOV) ? DefaultFOV : 90.0f, 1.0f, 170.0f);
-	const float SafeADS = FMath::Clamp(FMath::IsFinite(ADSZoomedFOV) ? ADSZoomedFOV : 80.0f, 1.0f, SafeDefault);
-	const float SafeSteady = FMath::Clamp(FMath::IsFinite(SAZoomedFOV) ? SAZoomedFOV : 40.0f, 1.0f, SafeADS);
-	TargetFOV = Mode == EIP1AimMode::SteadyAim ? SafeSteady : Mode == EIP1AimMode::ADS ? SafeADS : SafeDefault;
-	UCameraComponent* Camera = GetLocalAimCamera();
-	bInterpolatingFOV = IsValid(Camera) && !bSnap;
-	if (bSnap && IsValid(Camera))
+	const FIP1WeaponADSSettings Defaults;
+	FIP1WeaponADSSettings Settings = ADSSettings;
+	Settings.EyeDistance = SafeADSValue(Settings.EyeDistance, 0.0f, 100.0f, Defaults.EyeDistance);
+	Settings.AimInDuration = SafeADSValue(Settings.AimInDuration, 0.0f, 5.0f, Defaults.AimInDuration);
+	Settings.AimOutDuration = SafeADSValue(Settings.AimOutDuration, 0.0f, 5.0f, Defaults.AimOutDuration);
+	Settings.ADSLookSensitivityMultiplier = SafeADSValue(Settings.ADSLookSensitivityMultiplier, 0.05f, 4.0f,
+		Defaults.ADSLookSensitivityMultiplier);
+	Settings.SteadyAimLookSensitivityMultiplier = SafeADSValue(Settings.SteadyAimLookSensitivityMultiplier, 0.05f, 4.0f,
+		Defaults.SteadyAimLookSensitivityMultiplier);
+	Settings.SightLocationOffset.X = SafeADSValue(Settings.SightLocationOffset.X, -50.0, 50.0, 0.0);
+	Settings.SightLocationOffset.Y = SafeADSValue(Settings.SightLocationOffset.Y, -50.0, 50.0, 0.0);
+	Settings.SightLocationOffset.Z = SafeADSValue(Settings.SightLocationOffset.Z, -50.0, 50.0, 0.0);
+	Settings.SightRotationOffset.Pitch = SafeADSValue(Settings.SightRotationOffset.Pitch, -180.0, 180.0, 0.0);
+	Settings.SightRotationOffset.Yaw = SafeADSValue(Settings.SightRotationOffset.Yaw, -180.0, 180.0, 0.0);
+	Settings.SightRotationOffset.Roll = SafeADSValue(Settings.SightRotationOffset.Roll, -180.0, 180.0, 0.0);
+	return Settings;
+}
+
+bool UIP1WeaponComponent::HasLocalADSPresentation() const
+{
+	const AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner());
+	return bIsEquipped && IsValid(OwnerCharacter) && OwnerCharacter->LocalHandlingWeapon.Get() == this &&
+		GetAttachParent() == OwnerCharacter->GetMesh1P() && GetAttachSocketName() == GripSocket &&
+		!IsNetMode(NM_DedicatedServer) && IsLocalAimOwner();
+}
+
+bool UIP1WeaponComponent::HasValidADSSightReference() const
+{
+	FTransform Correction;
+	return TryGetADSAlignmentTransform(Correction);
+}
+
+bool UIP1WeaponComponent::TryGetADSAlignmentTransform(FTransform& OutCorrection) const
+{
+	OutCorrection = FTransform::Identity;
+	if (!HasBegunPlay() || !IsRegistered() || !HasLocalADSPresentation())
 	{
-		Camera->SetFieldOfView(TargetFOV);
+		return false;
 	}
+
+	const AIP1Character* OwnerCharacter = CastChecked<AIP1Character>(GetOwner());
+	const UCameraComponent* Camera = OwnerCharacter->GetFirstPersonCameraComponent();
+	const USkeletalMeshComponent* Arms = OwnerCharacter->GetMesh1P();
+	const USceneComponent* Frame = OwnerCharacter->FirstPersonSwayPivot;
+	const USceneComponent* ADSLayer = OwnerCharacter->FirstPersonADSPivot;
+	if (!IsValid(Camera) || !Camera->IsRegistered() || !Camera->IsActive() ||
+		!IsValid(Arms) || !Arms->IsRegistered() || !IsValid(Frame) || !Frame->IsRegistered() ||
+		!IsValid(ADSLayer) || !ADSLayer->IsRegistered() ||
+		Frame->GetAttachParent() != Camera || ADSLayer->GetAttachParent() != Frame || Arms->GetAttachParent() != ADSLayer ||
+		!Frame->GetAttachSocketName().IsNone() || !Arms->GetAttachSocketName().IsNone() ||
+		!ADSLayer->GetAttachSocketName().IsNone() ||
+		!IP1ADSAlignment::IsRigidTransform(Camera->GetComponentTransform()) ||
+		!HasRigidRelativeTransform(*Frame) || !HasRigidRelativeTransform(*ADSLayer) ||
+		!HasRigidRelativeTransform(*Arms) || !HasRigidRelativeTransform(*this))
+	{
+		return false;
+	}
+
+	const FIP1WeaponADSSettings Settings = GetADSSettings();
+	FTransform SightInWeapon;
+	FTransform GripInArms;
+	if (Settings.SightSocketName == GripSocket || Settings.SightSocketName == MuzzleSocketName ||
+		!TryGetEvaluatedSocket(*this, Settings.SightSocketName, SightInWeapon) ||
+		!TryGetEvaluatedSocket(*Arms, GripSocket, GripInArms))
+	{
+		return false;
+	}
+
+	// Rebuild the hip sight from the evaluated socket chain with the ADS layer at identity.
+	const FTransform SightAtHipInFrame = SightInWeapon * GetRelativeTransform() * GripInArms * Arms->GetRelativeTransform();
+	const FTransform TargetInCamera = IP1ADSAlignment::MakeDesiredSightInCamera(Settings);
+	// CalcCamera applies matching sway to the view and the pivot. Solve in the unswayed rig.
+	const FTransform NeutralFrameInCamera(Frame->GetRelativeLocation());
+	return IP1ADSAlignment::TrySolve(SightAtHipInFrame * NeutralFrameInCamera,
+		TargetInCamera, NeutralFrameInCamera, OutCorrection);
+}
+
+#if ENABLE_DRAW_DEBUG
+void UIP1WeaponComponent::DebugADSAlignment() const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld() || !HasLocalADSPresentation())
+	{
+		return;
+	}
+
+	const AIP1Character* OwnerCharacter = CastChecked<AIP1Character>(GetOwner());
+	const UCameraComponent* Camera = OwnerCharacter->GetFirstPersonCameraComponent();
+	const USkeletalMeshComponent* Arms = OwnerCharacter->GetMesh1P();
+	const USceneComponent* ADSLayer = OwnerCharacter->FirstPersonADSPivot;
+	if (!IsValid(Camera) || !IsValid(Arms) || !IsValid(ADSLayer))
+	{
+		return;
+	}
+
+	const FTransform& CameraInWorld = Camera->GetComponentTransform();
+	const FVector CameraForward = CameraInWorld.GetUnitAxis(EAxis::X);
+	const FName SightName = ADSSettings.SightSocketName;
+	FTransform SightInWeapon;
+	const bool bHasSight = TryGetEvaluatedSocket(*this, SightName, SightInWeapon);
+	const FTransform SightInWorld = bHasSight ? SightInWeapon * GetComponentTransform() : FTransform::Identity;
+	if (bDrawADSAlignmentDebug)
+	{
+		DrawDebugCoordinateSystem(World, CameraInWorld.GetLocation(), CameraInWorld.Rotator(), 10.0f);
+		if (bHasSight)
+		{
+			DrawDebugCoordinateSystem(World, SightInWorld.GetLocation(), SightInWorld.Rotator(), 6.0f);
+		}
+	}
+
+	if (bLogADSAlignmentDebug && World->GetTimeSeconds() >= NextADSAlignmentLogTime)
+	{
+		NextADSAlignmentLogTime = World->GetTimeSeconds() + 0.5;
+		FTransform Target;
+		const bool bHasTarget = TryGetADSAlignmentTransform(Target);
+		UE_LOG(LogIP1ADSAlignment, Display,
+			TEXT("%s | Camera world [%s] forward [%s] FOV %.2f | Sight %s world [%s] | ADS pivot relative to sway: hip [%s] target [%s] current [%s] alpha %.3f | Arms hip relative [%s] | Visible arms=%d weapon=%d"),
+			*GetNameSafe(OwnerCharacter), *CameraInWorld.ToHumanReadableString(), *CameraForward.ToCompactString(),
+			Camera->FieldOfView, *SightName.ToString(),
+			bHasSight ? *SightInWorld.ToHumanReadableString() : TEXT("unavailable"),
+			*FTransform::Identity.ToHumanReadableString(), bHasTarget ? *Target.ToHumanReadableString() : TEXT("unavailable"),
+			*ADSLayer->GetRelativeTransform().ToHumanReadableString(), ADSAlpha,
+			*Arms->GetRelativeTransform().ToHumanReadableString(), Arms->IsVisible(), IsVisible());
+	}
+}
+#endif
+
+void UIP1WeaponComponent::FPresentationBlend::Retarget(float NewTarget, double Now, double FullDuration)
+{
+	if (NewTarget == Target)
+	{
+		return;
+	}
+
+	// Sample the old transition at the input time so a reversal between timer updates stays continuous.
+	Start = Sample(Now);
+	Target = NewTarget;
+	StartTime = Now;
+	Duration = FullDuration * FMath::Abs(static_cast<double>(Target) - Start);
+}
+
+float UIP1WeaponComponent::FPresentationBlend::Sample(double Now) const
+{
+	if (Duration == 0.0 || Now >= StartTime + Duration)
+	{
+		return Target;
+	}
+
+	const double Progress = FMath::Clamp((Now - StartTime) / Duration, 0.0, 1.0);
+	return FMath::Lerp(Start, Target, Progress);
+}
+
+void UIP1WeaponComponent::RetargetADSPresentation(EIP1AimMode Mode, double Now)
+{
+	const FIP1WeaponADSSettings Settings = GetADSSettings();
+	const bool bAiming = Mode != EIP1AimMode::None;
+	ADSBlend.Retarget(bAiming ? 1.0f : 0.0f, Now, bAiming ? Settings.AimInDuration : Settings.AimOutDuration);
+
+	const float Speed = FMath::IsFinite(ZoomInterSpeed) && ZoomInterSpeed > 0.0f
+		? FMath::Max(ZoomInterSpeed, 0.01f) : 12.0f;
+	SteadyAimBlend.Retarget(Mode == EIP1AimMode::SteadyAim ? 1.0f : 0.0f, Now, 3.0 / Speed);
+	AdvanceADSPresentation(Now);
+}
+
+void UIP1WeaponComponent::AdvanceADSPresentation(double Now)
+{
+	ADSAlpha = ADSBlend.Sample(Now);
+	SteadyAimAlpha = SteadyAimBlend.Sample(Now);
+}
+
+void UIP1WeaponComponent::ApplyLocalADSPresentation()
+{
+	PresentationCamera = GetLocalAimCamera();
+	ApplyADSPresentation(PresentationCamera.Get());
+}
+
+void UIP1WeaponComponent::ApplyADSPresentation(UCameraComponent* Camera) const
+{
+	if (AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner()); IsValid(OwnerCharacter))
+	{
+		OwnerCharacter->UpdateFirstPersonADS(*this);
+	}
+	if (IsValid(Camera))
+	{
+		const float SafeDefault = FMath::Clamp(FMath::IsFinite(DefaultFOV) ? DefaultFOV : 90.0f, 1.0f, 170.0f);
+		const float SafeADS = FMath::Clamp(FMath::IsFinite(ADSZoomedFOV) ? ADSZoomedFOV : 80.0f, 1.0f, SafeDefault);
+		const float SafeSteady = FMath::Clamp(FMath::IsFinite(SAZoomedFOV) ? SAZoomedFOV : 40.0f, 1.0f, SafeADS);
+		const float AimedFOV = FMath::LerpStable(SafeADS, SafeSteady, SteadyAimAlpha);
+		Camera->SetFieldOfView(FMath::LerpStable(SafeDefault, AimedFOV, ADSAlpha));
+	}
+}
+
+void UIP1WeaponComponent::ResetADSPresentation()
+{
+	ADSBlend = {};
+	SteadyAimBlend = {};
+	ADSAlpha = 0.0f;
+	SteadyAimAlpha = 0.0f;
+	ApplyADSPresentation(PresentationCamera.Get());
+	PresentationCamera.Reset();
+	RefreshAimUpdateTimer();
 }
 
 void UIP1WeaponComponent::RefreshAimUpdateTimer()
@@ -1356,12 +1628,13 @@ void UIP1WeaponComponent::RefreshAimUpdateTimer()
 
 	const bool bCheckingServerAim = GetOwner() && GetOwner()->HasAuthority() && AuthoritativeAimMode != EIP1AimMode::None;
 	const bool bCheckingLocalAim = IsLocalAimOwner() && LocalAimMode != EIP1AimMode::None;
+	const bool bBlending = HasLocalADSPresentation() &&
+		(ADSAlpha != ADSBlend.Target || SteadyAimAlpha != SteadyAimBlend.Target);
 	FTimerManager& Timers = World->GetTimerManager();
-	if (bCheckingServerAim || bCheckingLocalAim || bInterpolatingFOV)
+	if (bCheckingServerAim || bCheckingLocalAim || bBlending)
 	{
 		if (!Timers.TimerExists(AimUpdateTimer))
 		{
-			LastAimUpdateTime = World->GetTimeSeconds();
 			FTimerManagerTimerParameters Params;
 			Params.bLoop = true;
 			Params.bMaxOncePerFrame = true;
@@ -1382,10 +1655,6 @@ void UIP1WeaponComponent::UpdateAiming()
 		return;
 	}
 
-	const double Now = World->GetTimeSeconds();
-	const float DeltaSeconds = static_cast<float>(Now - LastAimUpdateTime);
-	LastAimUpdateTime = Now;
-
 	if (LocalAimMode != EIP1AimMode::None && !IsLocalAimOwner())
 	{
 		ResetAimInput();
@@ -1394,23 +1663,17 @@ void UIP1WeaponComponent::UpdateAiming()
 	if ((LocalAimMode != EIP1AimMode::None ||
 		(GetOwner() && GetOwner()->HasAuthority() && AuthoritativeAimMode != EIP1AimMode::None)) && !CanAim(false))
 	{
-		InterruptAiming(false);
+		InterruptAiming();
 	}
 
-	if (bInterpolatingFOV)
+	if (HasLocalADSPresentation())
 	{
-		UCameraComponent* Camera = GetLocalAimCamera();
-		if (IsValid(Camera))
-		{
-			const float SafeSpeed = FMath::IsFinite(ZoomInterSpeed) && ZoomInterSpeed > 0.0f ? ZoomInterSpeed : 12.0f;
-			const float NewFOV = FMath::FInterpTo(Camera->FieldOfView, TargetFOV, DeltaSeconds, SafeSpeed);
-			bInterpolatingFOV = !FMath::IsNearlyEqual(NewFOV, TargetFOV, 0.01f);
-			Camera->SetFieldOfView(bInterpolatingFOV ? NewFOV : TargetFOV);
-		}
-		else
-		{
-			bInterpolatingFOV = false;
-		}
+		AdvanceADSPresentation(World->GetTimeSeconds());
+		ApplyLocalADSPresentation();
+	}
+	else if (PresentationCamera.IsValid())
+	{
+		ResetADSPresentation();
 	}
 	RefreshAimUpdateTimer();
 }
@@ -1429,7 +1692,7 @@ void UIP1WeaponComponent::SetServerReloading(bool bNewIsReloading)
 		if (bIsReloading)
 		{
 			InvalidateAutomaticFire();
-			InterruptAiming(false);
+			InterruptAiming();
 		}
 		Owner->ForceNetUpdate();
 		OnRep_IsReloading();
@@ -1452,7 +1715,7 @@ void UIP1WeaponComponent::OnRep_IsReloading()
 	const AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner());
 	if (bIsReloading && OwnerCharacter && !OwnerCharacter->HasAuthority() && IsLocalAimOwner())
 	{
-		InterruptAiming(false);
+		InterruptAiming();
 	}
 	if (bIsReloading && ReloadSound && IsValid(OwnerCharacter) && OwnerCharacter->IsLocallyControlled())
 	{
@@ -1497,10 +1760,11 @@ void UIP1WeaponComponent::RemoveWeaponInput()
 	ClearRecoil();
 	StopFire();
 	ResetAimInput();
-	if (LocalAimMode != EIP1AimMode::None || bInterpolatingFOV)
+	if (LocalAimMode != EIP1AimMode::None)
 	{
-		InterruptAiming(true);
+		InterruptAiming();
 	}
+	ResetADSPresentation();
 	ResetHandling();
 	if (UEnhancedInputComponent* Input = BoundInputComponent.Get())
 	{
@@ -1605,6 +1869,13 @@ void UIP1WeaponComponent::ApplyShotRecoil()
 		VisualTranslationTarget = (VisualTranslationTarget + Translation.GetClampedToMaxSize(100.0) * Scale).GetClampedToMaxSize(MaxTranslation);
 		VisualRotationTarget = (VisualRotationTarget + FVector(Rotation.Roll, Rotation.Pitch, Rotation.Yaw).GetClampedToMaxSize(45.0) * Scale)
 			.GetClampedToMaxSize(MaxRotation);
+
+		const FRotator Shake = Recoil.CameraShakeAmplitude.ContainsNaN() ? Defaults.CameraShakeAmplitude : Recoil.CameraShakeAmplitude;
+		ActiveCameraShakeAmplitude = FRotator(FMath::Clamp(Shake.Pitch, -5.0, 5.0),
+			FMath::Clamp(Shake.Yaw, -5.0, 5.0), FMath::Clamp(Shake.Roll, -5.0, 5.0)) * Scale;
+		CameraShakeStartTime = Now;
+		CameraShakeEndTime = Now + (ActiveCameraShakeAmplitude.IsZero() ? 0.0 :
+			RecoilValue(Recoil.CameraShakeDuration, 0.0, 1.0, Defaults.CameraShakeDuration));
 	}
 	if (!RecoilUpdateHandle.IsValid())
 	{
@@ -1642,7 +1913,7 @@ void UIP1WeaponComponent::UpdateRecoil()
 
 	AdvanceVisualRecoil(Now);
 	if (AimRecoilOffset == FVector2D::ZeroVector && VisualTranslationOffset == FVector::ZeroVector && VisualRotationOffset == FVector::ZeroVector &&
-		VisualTranslationTarget == FVector::ZeroVector && VisualRotationTarget == FVector::ZeroVector)
+		VisualTranslationTarget == FVector::ZeroVector && VisualRotationTarget == FVector::ZeroVector && Now >= CameraShakeEndTime)
 	{
 		ClearRecoil();
 		return;
@@ -1671,7 +1942,7 @@ void UIP1WeaponComponent::AdvanceVisualRecoil(double Now)
 	}
 	if (VisualTranslationOffset != OldTranslation || VisualRotationOffset != OldRotation)
 	{
-		MarkRenderTransformDirty();
+		MarkVisualRecoilTransformDirty();
 	}
 }
 
@@ -1683,18 +1954,62 @@ void UIP1WeaponComponent::ClearRecoil()
 	}
 	RecoilController.Reset();
 	AimRecoilOffset = FVector2D::ZeroVector;
+	CameraShakeStartTime = CameraShakeEndTime = 0.0;
 	VisualTranslationTarget = VisualRotationTarget = FVector::ZeroVector;
 	const bool bWasVisuallyOffset = VisualTranslationOffset != FVector::ZeroVector || VisualRotationOffset != FVector::ZeroVector;
 	VisualTranslationOffset = VisualRotationOffset = FVector::ZeroVector;
 	if (bWasVisuallyOffset)
 	{
-		MarkRenderTransformDirty();
+		MarkVisualRecoilTransformDirty();
+	}
+}
+
+FRotator UIP1WeaponComponent::GetCameraShakeOffset() const
+{
+	const UWorld* World = GetWorld();
+	if (!World || CameraShakeEndTime <= CameraShakeStartTime)
+	{
+		return FRotator::ZeroRotator;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	if (Now < CameraShakeStartTime || Now >= CameraShakeEndTime)
+	{
+		return FRotator::ZeroRotator;
+	}
+
+	const double Alpha = (Now - CameraShakeStartTime) / (CameraShakeEndTime - CameraShakeStartTime);
+	const double Wave = FMath::Sin(3.0 * UE_DOUBLE_PI * Alpha) * FMath::Square(1.0 - Alpha);
+	return ActiveCameraShakeAmplitude * Wave;
+}
+
+void UIP1WeaponComponent::MarkVisualRecoilTransformDirty()
+{
+	MarkRenderTransformDirty();
+	if (const AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner());
+		OwnerCharacter && OwnerCharacter->LocalHandlingWeapon.Get() == this)
+	{
+		OwnerCharacter->GetMesh1P()->MarkRenderTransformDirty();
 	}
 }
 
 FTransform UIP1WeaponComponent::GetVisualRecoilTransform() const
 {
-	return FTransform(FRotator(VisualRotationOffset.Y, VisualRotationOffset.Z, VisualRotationOffset.X), VisualTranslationOffset);
+	if (VisualTranslationOffset.IsZero() && VisualRotationOffset.IsZero())
+	{
+		return FTransform::Identity;
+	}
+
+	const FQuat KickRotation = FRotator(VisualRotationOffset.Y, VisualRotationOffset.Z, VisualRotationOffset.X).Quaternion();
+	FTransform SightInMesh;
+	if (TryGetEvaluatedSocket(*this, ADSSettings.SightSocketName, SightInMesh))
+	{
+		// Use the sight axes while keeping the pivot at the weapon's mesh origin.
+		const FQuat& SightRotation = SightInMesh.GetRotation();
+		return FTransform(SightRotation * KickRotation * SightRotation.Inverse(), SightRotation.RotateVector(VisualTranslationOffset));
+	}
+
+	return FTransform(KickRotation, VisualTranslationOffset);
 }
 
 FMatrix UIP1WeaponComponent::GetRenderMatrix() const

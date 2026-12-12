@@ -73,6 +73,16 @@ struct FIP1MovementSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
 	float ProneSpeed = 85.0f;
+
+	/** Maximum standing speed while aiming. Zero prevents movement input from adding speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float StandingADSSpeed = 150.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float CrouchingADSSpeed = 120.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Speed", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float ProneADSSpeed = 60.0f;
 	
 	// --------------------------------------------------------
 	// Movement Dynamics
@@ -111,8 +121,13 @@ struct FIP1MovementSettings
 	// Leaning
 	// ============================================================
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.0", ClampMax = "45.0"))
+	/** First-person camera roll at full lean. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.0", ClampMax = "45.0", Units = "deg"))
 	float MaxLeanAngle = 12.0f;
+
+	/** Additional first-person arms and weapon roll relative to the view at full lean. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.0", ClampMax = "45.0", Units = "deg"))
+	float MaxLeanWeaponRoll = 20.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Leaning", meta = (ClampMin = "0.0"))
 	float MaxLeanDistance = 30.0f;

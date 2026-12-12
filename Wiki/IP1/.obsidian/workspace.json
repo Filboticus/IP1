@@ -139,12 +139,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "Prototypes & Milestones/Prototype 05/Phase 02 - Weapon-Handling-and-Fire-Mechanics.md",
+                "file": "Prototypes & Milestones/Prototype 05/Phase 03 - Aiming Down Sights.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "Phase 02 - Weapon-Handling-and-Fire-Mechanics"
+              "title": "Phase 03 - Aiming Down Sights"
             }
           }
         ],
@@ -317,9 +317,16 @@
   },
   "active": "fa3c47e908c4a8fe",
   "lastOpenFiles": [
-    "Untitled.md",
-    "Prototypes & Milestones/Prototype 05/Phase 02 - Weapon-Handling-and-Fire-Mechanics.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 05 - Aiming Movement Modifiers.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 04 - ADS Transitions and Camera Integration.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 03 - First-Person Arms and Weapon Positioning.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 01 - ADS Configuration and Presentation State.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 02 - Sight Reference and Weapon Alignment.md",
+    "Prototypes & Milestones/Prototype 05/Phase 03 - Aiming Down Sights.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03",
     "Prototypes & Milestones/Prototype 05 — Infantry Gameplay.md",
+    "Prototypes & Milestones/Prototype 05/Phase 02 - Weapon-Handling-and-Fire-Mechanics.md",
+    "Untitled.md",
     "Prototypes & Milestones/Prototype 05/Phase 01 - Infantry Movement & Stances.md",
     "Prototypes & Milestones/Development Roadmap Planning.md",
     "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 01 - Weapon State and Configuration.md",
@@ -342,13 +349,8 @@
     "Prototypes & Milestones/Future Prototype Goals.md",
     "Tank Types.md",
     "Game Design/Squads/Infantry Squads.md",
-    "Game Design/Roles/Anti-Tank.md",
-    "Game Design/Squads/Armor Squad.md",
     "Untitled.canvas",
-    "Game Design/Roles/Engineer.md",
     "Game Design/Roles",
-    "Game Design/Roles/Support.md",
-    "Welcome.md",
     "Images/Pasted image 20261109140326.png",
     "Images",
     "Images/Pasted image 20261109162745.png",
@@ -362,7 +364,6 @@
     "Game Design/Squads",
     "Templates",
     "AI Agent Documentation",
-    "Development Journal",
-    "Prototypes & Milestones"
+    "Development Journal"
   ]
 }

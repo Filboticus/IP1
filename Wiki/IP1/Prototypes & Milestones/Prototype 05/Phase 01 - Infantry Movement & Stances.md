@@ -65,6 +65,8 @@ Stamina consumption, regeneration and exhaustion.
 **08 - Implement Leaning**
 Left and right leaning, camera positioning and collision restrictions.
 
+The first-person view rolls toward the lean, with a stronger bank on the arms and weapon. Both rotations follow the smoothed, collision-limited lean and return to center with it. Tune `MaxLeanAngle` for the camera and `MaxLeanWeaponRoll` for the additional arms and weapon bank under Movement → Leaning on the character movement component.
+
 **09 - Implement Movement State Restrictions**
 Integrate movement with weapon states, health states and future equipment states.
 

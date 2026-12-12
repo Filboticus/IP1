@@ -12,6 +12,7 @@ void FSavedMove_IP1::Clear()
 	bSavedWantsToWalk = false;
 	bSavedWantsToSprint = false;
 	bSavedWantsToProne = false;
+	bSavedADSMovement = false;
 
 	SavedDesiredLean = EIP1Lean::None;
 }
@@ -35,12 +36,22 @@ uint8 FSavedMove_IP1::GetCompressedFlags() const
 		Result |= FLAG_Custom_2;
 	}
 
+	if (bSavedADSMovement)
+	{
+		Result |= ADSMovementFlag;
+	}
+
 	return Result;
 }
 
 bool FSavedMove_IP1::CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const
 {
 	const FSavedMove_IP1* NewIP1Move = static_cast<const FSavedMove_IP1*>(NewMove.Get());
+
+	if (bSavedADSMovement != NewIP1Move->bSavedADSMovement)
+	{
+		return false;
+	}
 
 	if (bSavedWantsToWalk != NewIP1Move->bSavedWantsToWalk)
 	{
@@ -78,6 +89,8 @@ void FSavedMove_IP1::SetMoveFor(ACharacter* InCharacter, float InDeltaTime, cons
 
 	bSavedWantsToProne = Movement && Movement->WantsToProne();
 
+	bSavedADSMovement = Movement && Movement->IsUsingADSMovementLimit();
+
 	SavedDesiredLean = Movement ? Movement->GetDesiredLean() : EIP1Lean::None;
 }
 
@@ -85,6 +98,8 @@ void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
 {
 	Super::PrepMoveFor(InCharacter);
 
+	// UE passes this move's compressed flags to MoveAutonomous immediately after prep.
+	// ADS is restored there for the duration of the move.
 	UIP1CharacterMovementComponent* Movement = Cast<UIP1CharacterMovementComponent>(InCharacter->GetCharacterMovement());
 	const AIP1Character* IP1Character = Cast<AIP1Character>(InCharacter);
 

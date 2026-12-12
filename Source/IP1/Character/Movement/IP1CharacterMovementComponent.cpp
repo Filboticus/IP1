@@ -4,6 +4,7 @@
 #include "IP1CharacterMovementComponent.h"
 
 #include "IP1/Character/IP1Character.h"
+#include "IP1/Weapons/IP1WeaponComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/CapsuleComponent.h"
 #include "HAL/IConsoleManager.h"
@@ -159,7 +160,7 @@ EIP1ActionRestriction UIP1CharacterMovementComponent::GetMovementActionRestricti
 			return ERestriction::InvalidStance;
 		}
 
-		if (Action == EAction::Sprint && !IsMovingForward())
+		if (Action == EAction::Sprint && (IsUsingADSMovementLimit() || !IsMovingForward()))
 		{
 			return ERestriction::InvalidPace;
 		}
@@ -296,6 +297,9 @@ void UIP1CharacterMovementComponent::SynchronizeReplicatedStanceCollision()
 void UIP1CharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags,
 	const FVector& NewAccel)
 {
+	const TGuardValue<TOptional<bool>> ADSIntentGuard(MoveADSIntent,
+		TOptional<bool>((CompressedFlags & FSavedMove_IP1::ADSMovementFlag) != 0));
+
 	if (const FCharacterNetworkMoveData* MoveData = GetCurrentNetworkMoveData())
 	{
 		const FIP1CharacterNetworkMoveData* IP1MoveData = static_cast<const FIP1CharacterNetworkMoveData*>(MoveData);
@@ -602,6 +606,51 @@ void UIP1CharacterMovementComponent::InitializeMovementSettings()
 // Movement Overrides
 // ============================================================
 
+bool UIP1CharacterMovementComponent::IsUsingADSMovementLimit() const
+{
+	const AIP1Character* IP1Character = Cast<AIP1Character>(CharacterOwner);
+	if (!IsValid(IP1Character) || !IP1Character->IsInfantryGameplayEnabled() || !HasValidData() ||
+		!IsMovingOnGround() || UpdatedComponent->IsSimulatingPhysics())
+	{
+		return false;
+	}
+
+	if (MoveADSIntent.IsSet() && IP1Character->bClientUpdating)
+	{
+		return MoveADSIntent.GetValue();
+	}
+
+	const UIP1WeaponComponent* Weapon = IP1Character->GetAimWeapon();
+	if (!IsValid(Weapon))
+	{
+		return false;
+	}
+
+	// A received flag may predict a restriction before the aim RPC. It cannot cancel
+	// accepted ADS or change the weapon's authoritative aim mode.
+	const bool bWeaponAiming = IP1Character->HasAuthority()
+		? Weapon->GetAuthoritativeAimMode() != EIP1AimMode::None
+		: Weapon->IsAimingDownSights();
+	return (bWeaponAiming || MoveADSIntent.Get(false)) && Weapon->CanAim(false);
+}
+
+float UIP1CharacterMovementComponent::ApplyADSMovementLimit(float PermittedSpeed, float Cap, float DefaultCap) const
+{
+	if (!IsUsingADSMovementLimit())
+	{
+		return PermittedSpeed;
+	}
+
+	const float SafeCap = FMath::IsFinite(Cap) ? FMath::Max(Cap, 0.0f) : DefaultCap;
+	return FMath::Min(PermittedSpeed, SafeCap);
+}
+
+float UIP1CharacterMovementComponent::GetMinAnalogSpeed() const
+{
+	const float AnalogSpeed = Super::GetMinAnalogSpeed();
+	return IsUsingADSMovementLimit() ? FMath::Min(AnalogSpeed, GetMaxSpeed()) : AnalogSpeed;
+}
+
 float UIP1CharacterMovementComponent::GetMaxSpeed() const
 {
 	// Preserve Unreal's native behavior for other
@@ -612,14 +661,15 @@ float UIP1CharacterMovementComponent::GetMaxSpeed() const
 		return Super::GetMaxSpeed();
 	}
 
+	static const FIP1MovementSettings Defaults;
 	if (IsProne())
 	{
-		return MovementSettings.ProneSpeed;
+		return ApplyADSMovementLimit(MovementSettings.ProneSpeed, MovementSettings.ProneADSSpeed, Defaults.ProneADSSpeed);
 	}
 
 	if (IsCrouching())
 	{
-		return MovementSettings.CrouchSpeed;
+		return ApplyADSMovementLimit(MovementSettings.CrouchSpeed, MovementSettings.CrouchingADSSpeed, Defaults.CrouchingADSSpeed);
 	}
 
 	float MaxSpeed = MovementSettings.RunSpeed;
@@ -647,7 +697,7 @@ float UIP1CharacterMovementComponent::GetMaxSpeed() const
 		MaxSpeed = FMath::Min(MaxSpeed,MovementSettings.LeanMovementSpeed);
 	}
 
-	return MaxSpeed;
+	return ApplyADSMovementLimit(MaxSpeed, MovementSettings.StandingADSSpeed, Defaults.StandingADSSpeed);
 }
 
 bool UIP1CharacterMovementComponent::IsMovingForward() const
