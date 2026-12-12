@@ -689,12 +689,11 @@ void AIP1Character::Move(const FInputActionValue& Value)
 
 void AIP1Character::Look(const FInputActionValue& Value)
 {
-	// input is a Vector2D
-	FVector2D LookAxisVector = Value.Get<FVector2D>();
-
-	if (Controller != nullptr && CanPerformGameplayActions())
+	if (IsLocallyControlled() && CanPerformGameplayActions())
 	{
-		// add yaw and pitch input to controller
+		const UIP1WeaponComponent* Weapon = GetAimWeapon();
+		const float Sensitivity = IsValid(Weapon) ? Weapon->GetEffectiveLookSensitivityMultiplier() : 1.0f;
+		const FVector2D LookAxisVector = Value.Get<FVector2D>() * Sensitivity;
 		AddControllerYawInput(LookAxisVector.X);
 		AddControllerPitchInput(LookAxisVector.Y);
 	}

@@ -1433,6 +1433,20 @@ FIP1WeaponADSSettings UIP1WeaponComponent::GetADSSettings() const
 	return Settings;
 }
 
+float UIP1WeaponComponent::GetEffectiveLookSensitivityMultiplier() const
+{
+	if (ADSAlpha == 0.0f || !HasLocalADSPresentation() ||
+		CastChecked<AIP1Character>(GetOwner())->GetAimWeapon() != this)
+	{
+		return 1.0f;
+	}
+
+	const FIP1WeaponADSSettings Settings = GetADSSettings();
+	const float AimedSensitivity = FMath::LerpStable(Settings.ADSLookSensitivityMultiplier,
+		Settings.SteadyAimLookSensitivityMultiplier, SteadyAimAlpha);
+	return FMath::LerpStable(1.0f, AimedSensitivity, ADSAlpha);
+}
+
 bool UIP1WeaponComponent::HasLocalADSPresentation() const
 {
 	const AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner());

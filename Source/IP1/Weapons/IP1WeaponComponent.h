@@ -223,6 +223,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon|Aiming|Presentation")
 	float GetADSAlpha() const { return ADSAlpha; }
 
+	/** Local look scale relative to hip, blended alongside the current ADS and steady-aim presentation. */
+	UFUNCTION(BlueprintPure, Category = "Weapon|Aiming")
+	float GetEffectiveLookSensitivityMultiplier() const;
+
 	/** Whether the local weapon and first-person rig can produce a full ADS correction. */
 	UFUNCTION(BlueprintPure, Category = "Weapon|Aiming")
 	bool HasValidADSSightReference() const;

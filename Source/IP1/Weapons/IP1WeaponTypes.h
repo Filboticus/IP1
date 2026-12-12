@@ -28,7 +28,7 @@ enum class EIP1AimMode : uint8
 	SteadyAim
 };
 
-/** Local ADS presentation tuning. Sensitivity is reserved for a later step. */
+/** Local ADS presentation and look sensitivity tuning. */
 USTRUCT(BlueprintType)
 struct FIP1WeaponADSSettings
 {
@@ -58,11 +58,11 @@ struct FIP1WeaponADSSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0", ClampMax = "5", Units = "s"))
 	float AimOutDuration = 0.2f;
 
-	/** Future ADS look scale relative to hip-fire sensitivity. */
+	/** Full ADS look scale relative to hip look sensitivity. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Look Sensitivity", meta = (ClampMin = "0.05", ClampMax = "4"))
 	float ADSLookSensitivityMultiplier = 1.0f;
 
-	/** Future steady-aim look scale relative to hip-fire sensitivity. */
+	/** Full steady-aim look scale relative to hip look sensitivity. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Look Sensitivity", meta = (ClampMin = "0.05", ClampMax = "4"))
 	float SteadyAimLookSensitivityMultiplier = 1.0f;
 };

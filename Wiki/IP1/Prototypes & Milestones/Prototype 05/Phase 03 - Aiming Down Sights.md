@@ -6,17 +6,17 @@ Phase 02 already provides predicted local aiming, server validation, replicated 
 
 ## Proposed Phase 03 - Aiming Down Sights
 
-| Step | Focus | Implementation and expected result |
-| --- | --- | --- |
-| 01 | [[Step 01 - ADS Configuration and Presentation State]] | Add configurable sight socket, alignment offsets, aim-in/out timing, and ADS sensitivity. Expose a local `ADSAlpha` from 0–1 for presentation while retaining the existing authoritative aim modes. |
-| 02 | [[Step 02 - Sight Reference and Weapon Alignment]] | Establish an `ADSSight` socket convention on the weapon. Calculate the offset needed to align the iron sights with the camera's aiming axis, including configurable eye distance. Validate with one rifle first. |
-| 03 | [[Step 03 - First-Person Arms and Weapon Positioning]] | Apply alignment through a dedicated presentation transform. Move the arms and weapon together, preserving the existing `GripPoint` attachment and composing correctly with recoil and sway. |
-| 04 | [[Step 04 - ADS Transitions and Camera Integration]] | Use `ADSAlpha` for the pose and camera transition, with a separate steady-aim zoom blend. Preserve stance camera height and leaning. |
-| 05 | [[Step 05 - Aiming Movement Modifiers]] | Add configurable ADS movement limits for standing, crouching, and prone. Integrate with movement prediction and saved-move replay so the owning client and server apply consistent restrictions. Preserve the existing sprint/steady-aim input behavior. |
-| 06 | ADS Sensitivity and Steady Aim Refinement | Apply configurable look sensitivity during ADS and steady aim. Tune the existing FOV values and steady-aim behavior using aligned sights. Preserve the existing sway system without introducing stamina. |
-| 07 | Gameplay and Animation Integration | Verify firing, cycling, reloads, stance changes, leaning, downing, and redeployment while aiming. Expose ADS values for animation and HUD use, with replicated aim state available for other players' aiming presentation. |
-| 08 | Sight Alignment and Shot Validation | Compare the visible sight picture with server-resolved shots at several distances and near cover. Preserve muzzle obstruction checks and distinguish alignment errors from spread, sway, and close-range muzzle offset. |
-| 09 | Multiplayer Testing and Refinement | Test listen and dedicated servers, latency, rapid input changes, interrupted transitions, and respawning. Check for stuck zoom, transform drift, movement corrections, and mismatches between local and remote aim states. Document tuning and asset setup. |
+| Step | Focus                                                  | Implementation and expected result                                                                                                                                                                                                                          |
+| ---- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 01   | [[Step 01 - ADS Configuration and Presentation State]] | Add configurable sight socket, alignment offsets, aim-in/out timing, and ADS sensitivity. Expose a local `ADSAlpha` from 0–1 for presentation while retaining the existing authoritative aim modes.                                                         |
+| 02   | [[Step 02 - Sight Reference and Weapon Alignment]]     | Establish an `ADSSight` socket convention on the weapon. Calculate the offset needed to align the iron sights with the camera's aiming axis, including configurable eye distance. Validate with one rifle first.                                            |
+| 03   | [[Step 03 - First-Person Arms and Weapon Positioning]] | Apply alignment through a dedicated presentation transform. Move the arms and weapon together, preserving the existing `GripPoint` attachment and composing correctly with recoil and sway.                                                                 |
+| 04   | [[Step 04 - ADS Transitions and Camera Integration]]   | Use `ADSAlpha` for the pose and camera transition, with a separate steady-aim zoom blend. Preserve stance camera height and leaning.                                                                                                                        |
+| 05   | [[Step 05 - Aiming Movement Modifiers]]                | Add configurable ADS movement limits for standing, crouching, and prone. Integrate with movement prediction and saved-move replay so the owning client and server apply consistent restrictions. Preserve the existing sprint/steady-aim input behavior.    |
+| 06   | [[Step 06 - ADS Sensitivity and Steady Aim Refinement]] | Blend per-weapon look sensitivity with ADS pose and steady-aim zoom. Preserve the authored FOV endpoints and the existing steady-aim sway. |
+| 07   | Gameplay and Animation Integration                     | Verify firing, cycling, reloads, stance changes, leaning, downing, and redeployment while aiming. Expose ADS values for animation and HUD use, with replicated aim state available for other players' aiming presentation.                                  |
+| 08   | Sight Alignment and Shot Validation                    | Compare the visible sight picture with server-resolved shots at several distances and near cover. Preserve muzzle obstruction checks and distinguish alignment errors from spread, sway, and close-range muzzle offset.                                     |
+| 09   | Multiplayer Testing and Refinement                     | Test listen and dedicated servers, latency, rapid input changes, interrupted transitions, and respawning. Check for stuck zoom, transform drift, movement corrections, and mismatches between local and remote aim states. Document tuning and asset setup. |
 
 ## Implementation approach
 
@@ -52,7 +52,7 @@ Stamina remains excluded from the infantry gameplay scope.
 
 ## Status
 
-Steps 01–05 are implemented. See their step pages for validation results and play checklists. Steps 06–09 are planned.
+Steps 01–06 are implemented. See their step pages for validation results and play checklists. Steps 07–09 are planned.
 
 ## ADS alignment fix
 
