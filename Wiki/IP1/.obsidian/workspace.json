@@ -139,12 +139,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "Prototypes & Milestones/Prototype 05/Phase 03 - Aiming Down Sights.md",
+                "file": "Movement - Infantry gameplay rules.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "Phase 03 - Aiming Down Sights"
+              "title": "Movement - Infantry gameplay rules"
             }
           }
         ],
@@ -210,7 +210,7 @@
       }
     ],
     "direction": "horizontal",
-    "width": 300
+    "width": 507.5085258483887
   },
   "right": {
     "id": "d9acad77ec2a1dc1",
@@ -317,38 +317,39 @@
   },
   "active": "fa3c47e908c4a8fe",
   "lastOpenFiles": [
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 06 - ADS Sensitivity and Steady Aim Refinement.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 05 - Aiming Movement Modifiers.md",
+    "Infantry Movement Speeds.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 09 - Procedural Animation Graph.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 02 - Smooth Crouching Integration.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 02 - Sight Reference and Weapon Alignment.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 01 - ADS Configuration and Presentation State.md",
     "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 04 - ADS Transitions and Camera Integration.md",
     "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 03 - First-Person Arms and Weapon Positioning.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 01 - ADS Configuration and Presentation State.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03/Step 02 - Sight Reference and Weapon Alignment.md",
-    "Prototypes & Milestones/Prototype 05/Phase 03 - Aiming Down Sights.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03",
-    "Prototypes & Milestones/Prototype 05 — Infantry Gameplay.md",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 08 - Shot Origin and Obstruction.md",
     "Prototypes & Milestones/Prototype 05/Phase 02 - Weapon-Handling-and-Fire-Mechanics.md",
-    "Untitled.md",
+    "Game Design/Squads/Infantry Squads.md",
+    "Game Design/Roles/Assault.md",
+    "Game Design/Squads/Armor Squad.md",
+    "Game Design/Roles/Automatic Rifleman.md",
+    "Game Design/Roles/Anti-Tank.md",
+    "DEBUG - UIP1CharacterMovementComponent.md",
     "Prototypes & Milestones/Prototype 05/Phase 01 - Infantry Movement & Stances.md",
-    "Prototypes & Milestones/Development Roadmap Planning.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 01 - Weapon State and Configuration.md",
+    "Prototypes & Milestones/Prototype 05 — Infantry Gameplay.md",
+    "Prototypes & Milestones/Prototype 05/Phase 03 - Aiming Down Sights.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 10 - Multiplayer Testing and Refinement.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 08 - Animation Blueprint Integration.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 07 - Velocity Based Positional Lag.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 06 - Procedural Walking Animation.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 05 - Jump and Landing Dip.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 04 - Coyote Time.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation/Step 03 - Standing Clearance Validation.md",
+    "Prototypes & Milestones/Prototype 05/Procedural First-Person Animation",
+    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 03",
     "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02",
     "Prototypes & Milestones/Prototype 05",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 04 - Aiming Down Sights and Steady Aim.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 03 - Authoritative Reloading.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 02 - Authoritative Firing & Ammunition.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 08 - Shot Origin and Obstruction.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 07 - Accuracy and Handling.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 06 - Recoil and Recovery.md",
-    "Prototypes & Milestones/Prototype 05/Prototype 05 - Phase 02/Step 05 - Fire Modes and Cycling.md",
-    "DEBUG - UIP1CharacterMovementComponent.md",
-    "Gameplay Ideas.md",
     "Pasted image 20261208124202.png",
     "Pasted image 20261208122201.png",
-    "Movement - Infantry gameplay rules.md",
-    "Infantry Movement Speeds.md",
     "Pasted image 20261208124342.png",
-    "Prototypes & Milestones/Future Prototype Goals.md",
-    "Tank Types.md",
     "Untitled.canvas",
     "Game Design/Roles",
     "Images/Pasted image 20261109140326.png",
@@ -363,7 +364,6 @@
     "Game Design/Squads/Untitled.base",
     "Game Design/Squads",
     "Templates",
-    "AI Agent Documentation",
-    "Development Journal"
+    "AI Agent Documentation"
   ]
 }

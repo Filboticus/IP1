@@ -5,7 +5,6 @@
 
 #include "IP1RoleManager.h"
 #include "IP1SquadData.h"
-#include "ToolWidgetsSlateTypes.h"
 #include "UObject/UnrealType.h"
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
 #include "IP1/GameModes/IP1GameState.h"

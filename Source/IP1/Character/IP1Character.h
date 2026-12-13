@@ -14,6 +14,7 @@ class UCameraComponent;
 class USceneComponent;
 class UIP1CharacterMovementComponent;
 class UIP1HealthComponent;
+class UIP1ProceduralAnimationComponent;
 class UIP1WeaponComponent;
 class UWidgetComponent;
 enum class EIP1Team : uint8;
@@ -37,6 +38,12 @@ public:
 	/** Pawn mesh: 1st person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh", meta = (AllowPrivateAccess = "true"))
 	USkeletalMeshComponent* Mesh1P;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Procedural Animation")
+	TObjectPtr<UIP1ProceduralAnimationComponent> ProceduralAnimationComponent;
+
+	UFUNCTION(BlueprintPure, Category = "Procedural Animation")
+	UIP1ProceduralAnimationComponent* GetProceduralAnimationComponent() const { return ProceduralAnimationComponent; }
 
 	/** First Person Camera */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
@@ -228,6 +235,10 @@ public:
 
 protected:
 	virtual bool CanJumpInternal_Implementation() const override;
+	virtual bool CanJumpWhileFalling() const override;
+	virtual void OnJumped_Implementation() override;
+	virtual void Landed(const FHitResult& Hit) override;
+	void ResetLocomotionPresentation();
 
 	void HandleJumpInput();
 
@@ -267,7 +278,7 @@ protected:
 
 	bool bWalkInputHeld = false;
 
-	bool bSprintInputHeld = false;
+	bool bSprintToggled = false;
 	
 	bool bLeanLeftInputHeld = false;
 

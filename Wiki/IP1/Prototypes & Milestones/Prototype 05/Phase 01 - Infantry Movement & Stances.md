@@ -51,10 +51,10 @@ Extend Unreal's UCharacterMovementComponent and integrate it with IP1Character.
 Establish base movement speeds, acceleration, deceleration and gait switching.
 
 **04 - Implement Sprinting**
-Sprint input, movement restrictions and multiplayer prediction.
+Press Left Shift once to request sprint and again to return to the previous walk or run pace. Movement restrictions still apply. While aiming down sights, hold Left Shift for steady aim.
 
 **05 - Implement Crouching**
-Extend Unreal's native crouching functionality and camera transitions.
+Press Left Ctrl once to crouch and again to stand. If overhead clearance is blocked, the character stands once there is room.
 
 **06 - Implement Prone**
 Custom stance transitions, capsule resizing, collision validation and movement restrictions.

@@ -20,6 +20,7 @@ public:
 	uint8 bSavedWantsToProne : 1;
 
 	bool bSavedADSMovement = false;
+	float SavedCoyoteRemaining = 0;
 
 	EIP1Lean SavedDesiredLean = EIP1Lean::None;
 

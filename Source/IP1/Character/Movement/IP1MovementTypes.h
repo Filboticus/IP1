@@ -54,6 +54,15 @@ USTRUCT(BlueprintType)
 struct FIP1MovementSettings
 {
 	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Jump")
+	bool bEnableCoyoteTime = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Jump", meta = (ClampMin = "0", ClampMax = "0.35"))
+	float CoyoteTimeDuration = .1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movement|Jump", meta = (ClampMin = "0", ClampMax = "1"))
+	float CoyoteTimeMinimumSpeedMultiplier = .25f;
 	
 	// --------------------------------------------------------
 	// Movement Speeds

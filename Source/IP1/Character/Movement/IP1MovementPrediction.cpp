@@ -13,6 +13,7 @@ void FSavedMove_IP1::Clear()
 	bSavedWantsToSprint = false;
 	bSavedWantsToProne = false;
 	bSavedADSMovement = false;
+	SavedCoyoteRemaining = 0;
 
 	SavedDesiredLean = EIP1Lean::None;
 }
@@ -47,6 +48,11 @@ uint8 FSavedMove_IP1::GetCompressedFlags() const
 bool FSavedMove_IP1::CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const
 {
 	const FSavedMove_IP1* NewIP1Move = static_cast<const FSavedMove_IP1*>(NewMove.Get());
+
+	if (SavedCoyoteRemaining > 0 || NewIP1Move->SavedCoyoteRemaining > 0)
+	{
+		return false;
+	}
 
 	if (bSavedADSMovement != NewIP1Move->bSavedADSMovement)
 	{
@@ -83,6 +89,7 @@ void FSavedMove_IP1::SetMoveFor(ACharacter* InCharacter, float InDeltaTime, cons
 
 	const UIP1CharacterMovementComponent* Movement = Cast<UIP1CharacterMovementComponent>(InCharacter->GetCharacterMovement());
 
+	SavedCoyoteRemaining = Movement && Movement->HasCoyoteTime() ? Movement->CoyoteRemaining : 0;
 	bSavedWantsToWalk = Movement && Movement->GetDesiredPace() == EIP1Pace::Walking;
 
 	bSavedWantsToSprint = Movement && Movement->GetDesiredPace() == EIP1Pace::Sprinting;
@@ -108,6 +115,11 @@ void FSavedMove_IP1::PrepMoveFor(ACharacter* InCharacter)
 		return;
 	}
 
+	if (Movement->bRestoreGraceOnReplay)
+	{
+		Movement->CoyoteRemaining = Movement->IsFalling() ? SavedCoyoteRemaining : 0;
+		Movement->bRestoreGraceOnReplay = false;
+	}
 	Movement->SetProneRequest(bSavedWantsToProne);
 
 	if (bSavedWantsToSprint)

@@ -3,6 +3,7 @@
 
 #include "IP1Character.h"
 #include "IP1FirstPersonArmsComponent.h"
+#include "Animation/IP1ProceduralAnimationComponent.h"
 
 #include "EnhancedInputComponent.h"
 #include "Camera/CameraComponent.h"
@@ -76,6 +77,7 @@ AIP1Character::AIP1Character( const FObjectInitializer& ObjectInitializer)
 	Mesh1P->SetOnlyOwnerSee(true);
 	Mesh1P->SetVisibility(false);
 	Mesh1P->SetupAttachment(FirstPersonADSPivot);
+	ProceduralAnimationComponent = CreateDefaultSubobject<UIP1ProceduralAnimationComponent>(TEXT("ProceduralAnimationComponent"));
 	Mesh1P->bCastDynamicShadow = false;
 	Mesh1P->CastShadow = false;
 	Mesh1P->SetRelativeLocation(FVector(-30.f, 0.f, -150.f));
@@ -203,6 +205,10 @@ bool AIP1Character::CanPerformGameplayActions() const
 
 void AIP1Character::HandleLifeStateChanged(EIP1PlayerLifeState NewLifeState)
 {
+	if (NewLifeState != EIP1PlayerLifeState::Alive)
+	{
+		ResetLocomotionPresentation();
+	}
 	SetFirstPersonVisibility(NewLifeState == EIP1PlayerLifeState::Alive && !IsDead());
 
 	if (NewLifeState == EIP1PlayerLifeState::Dead && !IsDead())
@@ -289,6 +295,7 @@ void AIP1Character::Die()
 
 void AIP1Character::HandleDeath()
 {
+	ResetLocomotionPresentation();
 	CancelWeaponActions();
 	ResetInfantryMovementInput();
 	if (UIP1CharacterMovementComponent* Movement = GetIP1CharacterMovement())
@@ -336,6 +343,10 @@ void AIP1Character::RefreshWeaponRestrictions()
 
 void AIP1Character::HandleDeploymentStateChanged(EIP1DeploymentState NewDeploymentState)
 {
+	if (NewDeploymentState != EIP1DeploymentState::Deployed)
+	{
+		ResetLocomotionPresentation();
+	}
 	RefreshWeaponRestrictions();
 }
 
@@ -393,6 +404,7 @@ void AIP1Character::HandleRespawn()
 		return;
 	}
 
+	ResetLocomotionPresentation();
 	// Restore movement.
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 
@@ -460,7 +472,7 @@ void AIP1Character::StartSprinting()
 			*GetName());
 	}
 	
-	bSprintInputHeld = true;
+	bSprintToggled = true;
 
 	RefreshDesiredMovementPace();
 }
@@ -475,7 +487,7 @@ void AIP1Character::StopSprinting()
 			*GetName());
 	}
 	
-	bSprintInputHeld = false;
+	bSprintToggled = false;
 
 	RefreshDesiredMovementPace();
 }
@@ -485,6 +497,10 @@ void AIP1Character::HandleSprintInputStarted()
 	if (UIP1WeaponComponent* Weapon = GetAimWeapon(); IsValid(Weapon) && Weapon->IsAimingDownSights())
 	{
 		Weapon->StartSteadyAim();
+	}
+	else if (bSprintToggled)
+	{
+		StopSprinting();
 	}
 	else
 	{
@@ -498,13 +514,12 @@ void AIP1Character::HandleSprintInputEnded()
 	{
 		Weapon->StopSteadyAim();
 	}
-	StopSprinting();
 }
 
 void AIP1Character::ResetMovementPaceInput()
 {
 	bWalkInputHeld = false;
-	bSprintInputHeld = false;
+	bSprintToggled = false;
 
 	RefreshDesiredMovementPace();
 }
@@ -629,7 +644,49 @@ void AIP1Character::UpdateLeanCamera()
 
 	const float LeanOffset = LeanAlpha * Settings.MaxLeanDistance;
 
-	LeanOffsetRoot->SetRelativeLocation(FVector(0.0f, LeanOffset, 0.0f));
+	LeanOffsetRoot->SetRelativeLocation(FVector(0.0f, LeanOffset, ProceduralAnimationComponent->GetCameraDip()));
+}
+
+void AIP1Character::ResetLocomotionPresentation()
+{
+	ProceduralAnimationComponent->ResetProceduralAnimation();
+	if (auto* Movement = GetIP1CharacterMovement())
+	{
+		Movement->ClearCoyoteTime();
+	}
+	if (LeanOffsetRoot)
+	{
+		FVector Offset = LeanOffsetRoot->GetRelativeLocation();
+		Offset.Z = 0;
+		LeanOffsetRoot->SetRelativeLocation(Offset);
+	}
+}
+
+bool AIP1Character::CanJumpWhileFalling() const
+{
+	const auto* Movement = GetIP1CharacterMovement();
+	return Movement && Movement->HasCoyoteTime();
+}
+
+void AIP1Character::OnJumped_Implementation()
+{
+	Super::OnJumped_Implementation();
+	GetIP1CharacterMovement()->ClearCoyoteTime();
+	if (!bClientUpdating && IsLocallyControlled())
+	{
+		ProceduralAnimationComponent->HandleJumped();
+	}
+}
+
+void AIP1Character::Landed(const FHitResult& Hit)
+{
+	const float ImpactVelocity = FMath::Min(0.0, GetVelocity().Z);
+	GetIP1CharacterMovement()->ClearCoyoteTime();
+	Super::Landed(Hit);
+	if (!bClientUpdating && IsLocallyControlled())
+	{
+		ProceduralAnimationComponent->HandleLanded(ImpactVelocity);
+	}
 }
 
 void AIP1Character::HandleJumpInput()
@@ -661,6 +718,7 @@ void AIP1Character::BeginPlay()
 	bIsDead ? TEXT("TRUE") : TEXT("FALSE"));
 
 	Super::BeginPlay();
+	Mesh1P->AddTickPrerequisiteActor(this);
 
 	RefreshTeamMarkerBinding();
 
@@ -797,6 +855,7 @@ void AIP1Character::OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerSt
 void AIP1Character::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SetLocalHandlingWeapon(nullptr);
+	ResetLocomotionPresentation();
 	GetWorldTimerManager().ClearTimer(RagdollSleepTimerHandle);
 
 	if (IsValid(BoundPlayerState))
@@ -821,6 +880,7 @@ void AIP1Character::UnPossessed()
 
 void AIP1Character::NotifyControllerChanged()
 {
+	ResetLocomotionPresentation();
 	// Replicated possession loss on the owning client does not call UnPossessed.
 	if (!HasAuthority() && InputComponent && !IsLocallyControlled())
 	{
@@ -902,7 +962,7 @@ void AIP1Character::RefreshDesiredMovementPace()
 		return;
 	}
 
-	if (bSprintInputHeld)
+	if (bSprintToggled)
 	{
 		Movement->SetDesiredPace(EIP1Pace::Sprinting);
 	}
@@ -1108,6 +1168,10 @@ void AIP1Character::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	
+	if (IsLocallyControlled() && GetNetMode() != NM_DedicatedServer)
+	{
+		ProceduralAnimationComponent->UpdateProceduralAnimation(DeltaSeconds);
+	}
 	UpdateStanceCamera(DeltaSeconds);
 	
 	UpdateLeanCamera();

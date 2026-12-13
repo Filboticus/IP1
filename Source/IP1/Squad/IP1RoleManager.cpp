@@ -398,10 +398,12 @@ TArray<EIP1Role> UIP1RoleManager::GetAllRoles() const
 
 	for (int32 Index = 0; Index < NumRoles; ++Index)
 	{
+#if WITH_METADATA
 		if (RoleEnum->HasMetaData(TEXT("Hidden"), Index))
 		{
 			continue;
 		}
+#endif
 
 		const int64 Value = RoleEnum->GetValueByIndex(Index);
 

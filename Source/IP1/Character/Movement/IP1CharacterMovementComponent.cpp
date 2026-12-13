@@ -195,7 +195,7 @@ EIP1ActionRestriction UIP1CharacterMovementComponent::GetMovementActionRestricti
 
 	case EAction::Jump:
 	{
-		if (!IsMovingOnGround())
+		if (!IsMovingOnGround() && !HasCoyoteTime())
 		{
 			return ERestriction::Airborne;
 		}
@@ -497,8 +497,71 @@ void UIP1CharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 	DOREPLIFETIME_CONDITION(UIP1CharacterMovementComponent, CurrentLeanAlpha, COND_SimulatedOnly);
 }
 
+bool UIP1CharacterMovementComponent::CanStand() const
+{
+	if (!HasValidData() || !CanUseStance(EIP1Stance::Standing))
+	{
+		return false;
+	}
+
+	// Match the class default capsule used by native UnCrouch. The actual transition
+	// remains native so floor adjustment and retry semantics are preserved.
+	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	const auto* Defaults = CharacterOwner->GetClass()->GetDefaultObject<ACharacter>()->GetCapsuleComponent();
+	const float Height = Defaults->GetUnscaledCapsuleHalfHeight() * Capsule->GetShapeScale();
+	const float Lift = bCrouchMaintainsBaseLocation ? Height - Capsule->GetScaledCapsuleHalfHeight() : 0;
+	const FVector Center = Capsule->GetComponentLocation() - GetGravityDirection() * Lift;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(IP1Standing), false, CharacterOwner);
+	FCollisionResponseParams Response;
+	InitCollisionParams(Query, Response);
+	return !GetWorld()->OverlapBlockingTestByChannel(Center, Capsule->GetComponentQuat(),
+		Capsule->GetCollisionObjectType(), FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Height),
+		Query, Response);
+}
+
+bool UIP1CharacterMovementComponent::HasCoyoteTime() const
+{
+	return MovementSettings.bEnableCoyoteTime && IsFalling() && CoyoteRemaining > 0;
+}
+
+void UIP1CharacterMovementComponent::HandleWalkingOffLedge(const FVector& ImpactNormal, const FVector& ContactNormal,
+	const FVector& PreviousLocation, float TimeDelta)
+{
+	const auto& S = MovementSettings;
+	if (S.bEnableCoyoteTime && IsMovingOnGround() && CanPerformMovementAction(EIP1InfantryAction::Jump)
+		&& FMath::IsFinite(S.CoyoteTimeDuration) && FMath::IsFinite(S.CoyoteTimeMinimumSpeedMultiplier)
+		&& FMath::IsFinite(S.RunSpeed) && S.RunSpeed > 0 && !Velocity.ContainsNaN())
+	{
+		const float Minimum = FMath::Clamp(S.CoyoteTimeMinimumSpeedMultiplier, 0.f, 1.f);
+		CoyoteRemaining = FMath::Clamp(S.CoyoteTimeDuration, 0.f, .35f)
+			* FMath::Clamp(float(Velocity.Size2D() / S.RunSpeed), Minimum, 1.f);
+	}
+	Super::HandleWalkingOffLedge(ImpactNormal, ContactNormal, PreviousLocation, TimeDelta);
+}
+
+void UIP1CharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMode, uint8 PreviousCustomMode)
+{
+	if (!IsFalling() || (PreviousMode != MOVE_Walking && PreviousMode != MOVE_NavWalking))
+	{
+		ClearCoyoteTime();
+	}
+	Super::OnMovementModeChanged(PreviousMode, PreviousCustomMode);
+}
+
+bool UIP1CharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
+{
+	// Seed only the first replayed move. Later moves must follow the corrected simulation.
+	TGuardValue<bool> Restore(bRestoreGraceOnReplay, MovementSettings.bEnableCoyoteTime);
+	return Super::ClientUpdatePositionAfterServerUpdate();
+}
+
 void UIP1CharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
+	// Jump input is processed before this point. Age grace in movement time only.
+	if (CoyoteRemaining > 0)
+	{
+		CoyoteRemaining = HasCoyoteTime() ? FMath::Max(0.f, CoyoteRemaining - DeltaSeconds) : 0.f;
+	}
 	const AIP1Character* IP1Character = Cast<AIP1Character>(CharacterOwner);
 	if (IP1Character && !IP1Character->IsInfantryGameplayEnabled())
 	{

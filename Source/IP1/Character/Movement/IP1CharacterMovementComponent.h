@@ -21,6 +21,11 @@ class IP1_API UIP1CharacterMovementComponent : public UCharacterMovementComponen
 	GENERATED_BODY()
 
 public:
+	UFUNCTION(BlueprintPure, Category = "Infantry Movement")
+	bool CanStand() const;
+
+	bool HasCoyoteTime() const;
+	void ClearCoyoteTime() { CoyoteRemaining = 0; }
 	// Sets default values for this component's properties
 	UIP1CharacterMovementComponent();
 
@@ -344,8 +349,17 @@ protected:
 	void OnRep_CurrentLean(EIP1Lean PreviousLean);
 
 private:
+	float CoyoteRemaining = 0;
+	bool bRestoreGraceOnReplay = false;
+
+	virtual bool ClientUpdatePositionAfterServerUpdate() override;
+	virtual void HandleWalkingOffLedge(const FVector& ImpactNormal, const FVector& ContactNormal,
+		const FVector& PreviousLocation, float TimeDelta) override;
+	virtual void OnMovementModeChanged(EMovementMode PreviousMode, uint8 PreviousCustomMode) override;
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FIP1ADSMovementTest;
+	friend class FIP1LocomotionTest;
+	friend class FIP1FirstPersonPoseTest;
 #endif
 	friend class FSavedMove_IP1;
 	bool IsUsingADSMovementLimit() const;
