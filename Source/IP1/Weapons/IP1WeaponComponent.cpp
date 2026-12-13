@@ -3,6 +3,7 @@
 
 #include "IP1WeaponComponent.h"
 #include "IP1ADSAlignment.h"
+#include "Camera/PlayerCameraManager.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -1605,8 +1606,9 @@ void UIP1WeaponComponent::ApplyLocalADSPresentation()
 	ApplyADSPresentation(PresentationCamera.Get());
 }
 
-void UIP1WeaponComponent::ApplyADSPresentation(UCameraComponent* Camera) const
+void UIP1WeaponComponent::ApplyADSPresentation(UCameraComponent* Camera)
 {
+	UpdateADSDepthOfField(Camera);
 	if (AIP1Character* OwnerCharacter = Cast<AIP1Character>(GetOwner()); IsValid(OwnerCharacter))
 	{
 		OwnerCharacter->UpdateFirstPersonADS(*this);
@@ -1618,6 +1620,37 @@ void UIP1WeaponComponent::ApplyADSPresentation(UCameraComponent* Camera) const
 		const float SafeSteady = FMath::Clamp(FMath::IsFinite(SAZoomedFOV) ? SAZoomedFOV : 40.0f, 1.0f, SafeADS);
 		const float AimedFOV = FMath::LerpStable(SafeADS, SafeSteady, SteadyAimAlpha);
 		Camera->SetFieldOfView(FMath::LerpStable(SafeDefault, AimedFOV, ADSAlpha));
+	}
+}
+
+void UIP1WeaponComponent::UpdateADSDepthOfField(UCameraComponent* Camera)
+{
+	APlayerController* PC = IsValid(Camera) && ADSDepthOfFieldSettings.CalculateAlpha(ADSAlpha) > 0.f
+		? GetLocalRecoilController() : nullptr;
+	APlayerCameraManager* Manager = PC ? PC->PlayerCameraManager.Get() : nullptr;
+	if (UIP1ADSDepthOfField* Previous = DepthOfFieldModifier.Get())
+	{
+		if (Manager && Previous->GetOuter() == Manager && Previous->SourceWeapon.Get() == this)
+		{
+			return;
+		}
+		if (Previous->SourceWeapon.Get() == this)
+		{
+			Previous->SourceWeapon.Reset();
+			Previous->DisableModifier(true);
+		}
+		DepthOfFieldModifier.Reset();
+	}
+	if (IsValid(Manager))
+	{
+		const auto Type = UIP1ADSDepthOfField::StaticClass();
+		UCameraModifier* Modifier = Manager->FindCameraModifierByClass(Type);
+		if (UIP1ADSDepthOfField* Layer = Cast<UIP1ADSDepthOfField>(Modifier ? Modifier : Manager->AddNewCameraModifier(Type)))
+		{
+			Layer->SourceWeapon = this;
+			Layer->EnableModifier();
+			DepthOfFieldModifier = Layer;
+		}
 	}
 }
 

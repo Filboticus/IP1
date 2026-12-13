@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "IP1/Character/Movement/IP1MovementTypes.h"
+#include "IP1ADSDepthOfField.h"
 #include "IP1WeaponHandling.h"
 #include "IP1WeaponTypes.h"
 #include "IP1WeaponComponent.generated.h"
@@ -353,6 +354,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat | Aiming", meta = (ClampMin = "1", ClampMax = "170"))
 	float ADSZoomedFOV = 80.0f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Aiming|Depth of Field")
+	FIP1ADSDepthOfFieldSettings ADSDepthOfFieldSettings;
+
 	// Steady-aim zoom completes a full blend in 3 / ZoomInterSpeed seconds.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat | Aiming", meta = (ClampMin = "0.01", ToolTip = "Steady-aim zoom speed. A full blend takes 3 / speed seconds. Hip-to-ADS timing comes from ADS Settings."))
 	float ZoomInterSpeed = 12.0f;
@@ -364,6 +368,7 @@ protected:
 
 private:
 	friend class AIP1Character;
+	friend class UIP1ADSDepthOfField;
 	friend class UIP1CharacterMovementComponent;
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FIP1WeaponFireModesTest;
@@ -371,6 +376,7 @@ private:
 	friend class FIP1WeaponHandlingTest;
 	friend class FIP1WeaponADSPresentationTest;
 	friend class FIP1WeaponADSFlowTest;
+	friend class FIP1ADSDepthOfFieldCameraTest;
 	friend class FIP1ADSReferenceTest;
 #endif
 
@@ -556,7 +562,9 @@ private:
 	void RetargetADSPresentation(EIP1AimMode Mode, double Now);
 	void AdvanceADSPresentation(double Now);
 	void ApplyLocalADSPresentation();
-	void ApplyADSPresentation(UCameraComponent* Camera) const;
+	void ApplyADSPresentation(UCameraComponent* Camera);
+	void UpdateADSDepthOfField(UCameraComponent* Camera);
+	TWeakObjectPtr<UIP1ADSDepthOfField> DepthOfFieldModifier;
 	void ResetADSPresentation();
 
 	UPROPERTY(Transient)
