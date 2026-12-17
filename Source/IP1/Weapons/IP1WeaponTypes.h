@@ -28,6 +28,51 @@ enum class EIP1AimMode : uint8
 	SteadyAim
 };
 
+UENUM(BlueprintType)
+enum class EIP1BreathState : uint8 { Ready, Holding, Recovering };
+
+USTRUCT(BlueprintType)
+struct FIP1BreathSettings
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	float HoldDuration = 10.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	float SettleDuration = 0.4f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	float RecoveryDuration = 3.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	float HoldSwayMultiplier = 0.1f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	float RecoverySwayMultiplier = 2.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	FVector InhaleTranslation = FVector(-0.3, 0, 0.5);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	FRotator InhaleRotation = FRotator(0.2, 0, 0);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	FVector ExhaleTranslation = FVector(0, 0.3, -1.0);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Breath")
+	FRotator ExhaleRotation = FRotator(-0.4, 0, 0.5);
+};
+
+USTRUCT()
+struct FIP1BreathPhase
+{
+	GENERATED_BODY()
+	UPROPERTY()
+	EIP1BreathState State = EIP1BreathState::Ready;
+	UPROPERTY()
+	double Start = 0;
+	UPROPERTY()
+	double End = 0;
+	UPROPERTY()
+	float Intensity = 0;
+	UPROPERTY()
+	float InitialSway = 1;
+	UPROPERTY()
+	float InitialPose = 0;
+};
+
 /** Local ADS presentation and look sensitivity tuning. */
 USTRUCT(BlueprintType)
 struct FIP1WeaponADSSettings
@@ -54,9 +99,35 @@ struct FIP1WeaponADSSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0", ClampMax = "5", Units = "s"))
 	float AimInDuration = 0.25f;
 
+	/** Secondary travel along the sight line as the arms settle after ADS entry or exit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0", ClampMax = "3", Units = "cm"))
+	float FollowThroughDistance = 0.8f;
+
+	/** Strength of the damped bank around the first-person sight line. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0", ClampMax = "35", Units = "deg"))
+	float FollowThroughRoll = 18.f;
+
+	/** Late left bank and smaller right rebound around the trigger hand. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0", ClampMax = "15", Units = "deg"))
+	float IdleSettleRoll = 6.f;
+
+	/** Extra travel toward the camera as the rifle reaches idle after ADS. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0", ClampMax = "3", Units = "cm"))
+	float IdleSettlePullback = 1.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0.5", ClampMax = "0.95"))
+	float ADSSpringDampingRatio = 0.72f;
+
+	/** Higher values give heavier weapons a slower response. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0.5", ClampMax = "2"))
+	float ADSInertia = 1.15f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0", ClampMax = "5", Units = "deg"))
+	float FollowThroughPitch = 1.2f;
+
 	/** Time to travel the full range from ADS to hip fire. Zero snaps immediately. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Transition", meta = (ClampMin = "0", ClampMax = "5", Units = "s"))
-	float AimOutDuration = 0.2f;
+	float AimOutDuration = 0.25f;
 
 	/** Full ADS look scale relative to hip look sensitivity. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Look Sensitivity", meta = (ClampMin = "0.05", ClampMax = "4"))
@@ -176,6 +247,10 @@ struct FIP1WeaponRecoilSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Aim", meta = (ClampMin = "0.1", ClampMax = "120"))
 	float AimRecoverySpeed = 15.0f;
+
+	/** Fraction of the applied aim kick retained in control rotation after recovery. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Aim", meta = (ClampMin = "0", ClampMax = "1"))
+	float RetainedCameraKickFraction = 0.55f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Aim", meta = (ClampMin = "0", ClampMax = "45", Units = "deg"))
 	float MaxAimOffset = 6.0f;

@@ -34,6 +34,14 @@ public:
 	
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	
+	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
+	TSubclassOf<APawn> AlliedCharacterClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
+	TSubclassOf<APawn> AxisCharacterClass;
+	
 protected:
 	virtual void BeginPlay() override;
 

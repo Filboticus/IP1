@@ -345,7 +345,7 @@ bool FIP1ProceduralTest::RunTest(const FString&)
 		Step(EIP1Stance::Standing, 0);
 		TestTrue(TEXT("Reversal starts at current pose"), Sweep.Equals(C.State.DirectionalRotation, .001));
 		Step(EIP1Stance::Standing, .12f);
-		TestTrue(TEXT("Stand dip peaks sooner"), C.State.DirectionalRotation.Pitch > 7.9);
+		TestTrue(TEXT("Stand dip peaks sooner"), C.State.DirectionalRotation.Pitch > 4.9);
 		C.ADS = 1;
 		Step(EIP1Stance::Standing, .01f);
 		TestTrue(TEXT("Full ADS suppresses stance dip"), C.State.DirectionalTranslation.IsNearlyZero()

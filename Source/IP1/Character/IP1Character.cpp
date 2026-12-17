@@ -20,6 +20,9 @@
 #include "IP1/Player/IP1PlayerState.h"
 #include "IP1/UI/IP1TeamMarkerWidget.h"
 #include "TimerManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Components/AudioComponent.h"
 #include "IP1/Spawn/IP1DeploymentTypes.h"
 
 
@@ -1210,7 +1213,8 @@ void AIP1Character::SetLocalHandlingWeapon(UIP1WeaponComponent* Weapon)
 		{
 			PreviousWeapon->ResetADSPresentation();
 		}
-		FirstPersonSwayPivot->SetRelativeRotation(FQuat::Identity);
+		FirstPersonSwayPivot->SetRelativeTransform(FTransform::Identity);
+		SmoothedBreathTransform = FTransform::Identity;
 		SetFirstPersonADSRelativeTransform(FTransform::Identity);
 		LocalHandlingWeapon = Weapon;
 		Mesh1P->MarkRenderTransformDirty();
@@ -1225,11 +1229,36 @@ void AIP1Character::UpdateFirstPersonADS(const UIP1WeaponComponent& Weapon)
 	}
 
 	// The layer's neutral transform is identity directly under the solver's sway frame.
-	const float Alpha = Weapon.GetADSAlpha();
+	const double Pose = Weapon.SpringPosition;
+	const float Alpha = FMath::Clamp(Pose, 0.0, 1.0);
 	FTransform Correction;
-	const FTransform Relative = Alpha > 0.0f && Weapon.TryGetADSAlignmentTransform(Correction)
-		? IP1ADSAlignment::BlendCorrection(Correction, Alpha)
-		: FTransform::Identity;
+	FTransform Relative = FTransform::Identity;
+	if ((Pose != 0.0 || Weapon.SpringVelocity != 0.0) && Weapon.TryGetADSAlignmentTransform(Correction))
+	{
+		Relative = IP1ADSAlignment::BlendCorrection(Correction, Alpha);
+		// Limit travel past the eye line to protect the rear aperture during overshoot.
+		const double Side = FMath::Clamp(Correction.GetLocation().Y * FMath::Max(Pose - 1.0, 0.0), -0.08, 0.08);
+		// Continue along the lowering path past hip, keeping the authored idle rotation.
+		if (Pose < 0.0)
+		{
+			const FVector Travel = Correction.GetTranslation() * Pose;
+			Relative.AddToTranslation(Travel.GetClampedToMaxSize(Weapon.SpringDistance));
+		}
+		Relative.AddToTranslation(FVector(Weapon.FollowThroughOffset, Side, 0));
+		Relative = Relative * FTransform(FRotator(Weapon.ADSPitch, 0, Weapon.ADSRoll));
+		if (Weapon.GripRoll != 0.0 && IsValid(Mesh1P))
+		{
+			static const FName TriggerHand(TEXT("hand_r"));
+			if (Mesh1P->DoesSocketExist(TriggerHand))
+			{
+				// Bank toward camera +/-Y around the moving grip, independent of last frame's ADS transform.
+				const FVector Hand = Mesh1P->GetSocketTransform(TriggerHand, RTS_Component).GetLocation();
+				const FVector Pivot = Relative.TransformPosition(Mesh1P->GetRelativeTransform().TransformPosition(Hand));
+				const FQuat Bank = FRotator(0, 0, Weapon.GripRoll).Quaternion();
+				Relative = Relative * FTransform(Bank, Pivot - Bank.RotateVector(Pivot));
+			}
+		}
+	}
 	SetFirstPersonADSRelativeTransform(Relative);
 }
 
@@ -1246,9 +1275,10 @@ void AIP1Character::SetFirstPersonADSRelativeTransform(const FTransform& Relativ
 
 void AIP1Character::ClearLocalHandlingSway(const UIP1WeaponComponent* Weapon)
 {
-	if ((!Weapon || LocalHandlingWeapon.Get() == Weapon) && !FirstPersonSwayPivot->GetRelativeRotation().IsZero())
+	if ((!Weapon || LocalHandlingWeapon.Get() == Weapon) && !FirstPersonSwayPivot->GetRelativeTransform().Equals(FTransform::Identity))
 	{
-		FirstPersonSwayPivot->SetRelativeRotation(FQuat::Identity);
+		FirstPersonSwayPivot->SetRelativeTransform(FTransform::Identity);
+		SmoothedBreathTransform = FTransform::Identity;
 	}
 }
 
@@ -1269,11 +1299,21 @@ void AIP1Character::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 			WeaponRoll = LeanAlpha * FMath::Clamp(MaxWeaponRoll, 0.0f, 45.0f);
 		}
 
-		const UIP1WeaponComponent* Weapon = LocalHandlingWeapon.Get();
+		UIP1WeaponComponent* Weapon = LocalHandlingWeapon.Get();
 		const bool bLocalWeapon = Weapon && Weapon->GetLocalRecoilController();
+		if (bLocalWeapon && Weapon->HasLocalADSPresentation())
+		{
+			// Sample zoom/pose at the camera frame time rather than displaying 60 Hz timer steps.
+			Weapon->AdvanceADSPresentation(GetWorld()->GetTimeSeconds());
+			Weapon->ApplyLocalADSPresentation();
+		}
 		const FRotator Sway = bLocalWeapon ? Weapon->GetCurrentSwayOffset() : FRotator::ZeroRotator;
+		const FTransform BreathTarget = bLocalWeapon ? Weapon->GetBreathTransform() : FTransform::Identity;
+		SmoothedBreathTransform.Blend(SmoothedBreathTransform, BreathTarget, 1.0f - FMath::Exp(-20.0f * FMath::Max(0.0f, DeltaTime)));
+		const FTransform Breath = SmoothedBreathTransform;
+		FirstPersonSwayPivot->SetRelativeLocation(Breath.GetTranslation());
 		const FRotator Shake = bLocalWeapon ? Weapon->GetCameraShakeOffset() : FRotator::ZeroRotator;
-		if (Sway.IsZero() && Shake.IsZero() && ViewRoll == 0.0f && WeaponRoll == 0.0f)
+		if (Breath.Equals(FTransform::Identity) && Sway.IsZero() && Shake.IsZero() && ViewRoll == 0.0f && WeaponRoll == 0.0f)
 		{
 			ClearLocalHandlingSway(nullptr);
 			Super::CalcCamera(DeltaTime, OutResult);
@@ -1299,7 +1339,7 @@ void AIP1Character::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 				const FQuat RolledRig = RolledView * FRotator(0.0, 0.0, WeaponRoll).Quaternion();
 				const FQuat CameraToWorld = Camera->GetComponentQuat();
 				const FQuat WorldOffset = RolledRig * BaseView.Inverse();
-				FirstPersonSwayPivot->SetRelativeRotation(CameraToWorld.Inverse() * WorldOffset * CameraToWorld);
+				FirstPersonSwayPivot->SetRelativeRotation(CameraToWorld.Inverse() * WorldOffset * CameraToWorld * Breath.GetRotation());
 				OutResult.Rotation = (RolledView * Shake.Quaternion()).Rotator();
 				return;
 			}
@@ -1310,3 +1350,20 @@ void AIP1Character::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 	Super::CalcCamera(DeltaTime, OutResult);
 }
 
+
+void AIP1Character::PlaySteadyAimInhale()
+{
+	if (IsLocallyControlled() && IsValid(SteadyAimInhaleSound) &&
+		(!IsValid(ActiveSteadyAimInhale) || !ActiveSteadyAimInhale->IsPlaying()))
+	{
+		ActiveSteadyAimInhale = UGameplayStatics::SpawnSound2D(this, SteadyAimInhaleSound);
+	}
+}
+
+void AIP1Character::PlaySteadyAimExhale()
+{
+	if (IsLocallyControlled() && IsValid(SteadyAimExhaleSound))
+	{
+		UGameplayStatics::PlaySound2D(this, SteadyAimExhaleSound);
+	}
+}

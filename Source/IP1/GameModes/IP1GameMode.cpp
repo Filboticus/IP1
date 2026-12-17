@@ -45,13 +45,27 @@ AIP1GameMode::AIP1GameMode()
 		PlayerControllerClass = PlayerControllerBPClass.Class; 
 	}
 	
-	// Default player character. **Calling BP Class for Prototyping
+	//Default player character. **Calling BP Class for Prototyping
 	static ConstructorHelpers::FClassFinder<APawn> PlayerPawnBPClass(TEXT("/Game/Blueprints/Character/BP_IP1Character"));
 
 	if (PlayerPawnBPClass.Class != nullptr)
 	{
 		DefaultPawnClass = PlayerPawnBPClass.Class;
-	} 
+	}
+	
+	static ConstructorHelpers::FClassFinder<AIP1Character> AlliedPawnBPClass(TEXT("/Game/Blueprints/Character/BP_IP1Character_Allies"));
+
+	if (AlliedPawnBPClass.Succeeded())
+	{
+		AlliedCharacterClass = AlliedPawnBPClass.Class;
+	}
+
+	static ConstructorHelpers::FClassFinder<AIP1Character> AxisPawnBPClass(TEXT("/Game/Blueprints/Character/BP_IP1Character_Axis"));
+
+	if (AxisPawnBPClass.Succeeded())
+	{
+		AxisCharacterClass = AxisPawnBPClass.Class;
+	}
 }
 
 void AIP1GameMode::BeginPlay()
@@ -611,6 +625,36 @@ AActor* AIP1GameMode::ChoosePlayerStart_Implementation(AController* Player)
 		CustomStartCount);
 	
 	return nullptr;
+}
+
+UClass* AIP1GameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
+{
+	const AIP1PlayerState* IP1PlayerState =
+		IsValid(InController)
+			? InController->GetPlayerState<AIP1PlayerState>()
+			: nullptr;
+
+	if (IsValid(IP1PlayerState))
+	{
+		switch (IP1PlayerState->GetTeam())
+		{
+		case EIP1Team::Allies:
+			return AlliedCharacterClass
+				? AlliedCharacterClass.Get()
+				: Super::GetDefaultPawnClassForController_Implementation(InController);
+
+		case EIP1Team::Axis:
+			return AxisCharacterClass
+				? AxisCharacterClass.Get()
+				: Super::GetDefaultPawnClassForController_Implementation(InController);
+
+		case EIP1Team::None:
+		default:
+			break;
+		}
+	}
+
+	return Super::GetDefaultPawnClassForController_Implementation(InController);
 }
 
 bool AIP1GameMode::CanJoinTeam(EIP1Team Team) const

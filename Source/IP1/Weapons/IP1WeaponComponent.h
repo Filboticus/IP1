@@ -22,18 +22,54 @@ struct FInputActionInstance;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIP1AmmoChanged, int32, PreviousAmmo, int32, NewAmmo);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1ReloadStateChanged, bool, bIsReloading);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1AimModeChanged, EIP1AimMode, AimMode);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1BreathChanged, EIP1BreathState, State);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FIP1CycleStateChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1ShotDirectionConfirmed, FVector, FinalDirection);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FIP1ShotResolutionConfirmed, FIP1ShotResolution, Resolution);
 
 /**
- *  Weapon Component Class
- */
+	*  Weapon Component Class
+	*/
 UCLASS(Blueprintable, BlueprintType, ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class IP1_API UIP1WeaponComponent : public USkeletalMeshComponent
 {
 	GENERATED_BODY()
 
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Weapon|Breath")
+	FIP1BreathSettings BreathSettings;
+	UPROPERTY(BlueprintAssignable, Category="Weapon|Breath")
+	FIP1BreathChanged OnBreathChanged;
+	UFUNCTION(BlueprintPure, Category="Weapon|Breath")
+	FIP1BreathSettings GetBreathSettings() const;
+	UFUNCTION(BlueprintPure, Category="Weapon|Breath")
+	EIP1BreathState GetBreathState() const;
+	UFUNCTION(BlueprintPure, Category="Weapon|Breath")
+	float GetRemainingHoldTime() const;
+	UFUNCTION(BlueprintPure, Category="Weapon|Breath")
+	float GetRemainingRecoveryTime() const;
+	UFUNCTION(BlueprintPure, Category="Weapon|Breath")
+	float GetBreathProgress() const;
+	UFUNCTION(BlueprintPure, Category="Weapon|Breath")
+	bool IsSteadyAimAvailable() const;
+	FTransform GetBreathTransform() const;
+private:
+	UPROPERTY(ReplicatedUsing=OnRep_BreathPhase) 
+	FIP1BreathPhase BreathPhase; 
+	FIP1BreathPhase PredictedBreath;
+	bool bPredictingBreath = false;
+	uint32 LatestServerBreathRequest = 0;
+	double CosmeticHoldStart = -1;
+	double LastAudibleExhaleHoldEnd = -1;
+	void PlayFullHoldExhaleOnce(double HoldEnd);
+	UFUNCTION()
+	void OnRep_BreathPhase();
+	const FIP1BreathPhase& GetBreathPhase() const;
+	double BreathTime() const;
+	float BreathSway(const FIP1BreathPhase& Phase, double Now) const;
+	float BreathPose(const FIP1BreathPhase& Phase, double Now) const;
+	void TransitionBreath(FIP1BreathPhase& Phase, bool bHolding);
+	void UpdateBreath();
 public:
 	/** Sets default values for this component's properties */
 	UIP1WeaponComponent();
@@ -376,6 +412,7 @@ private:
 	friend class FIP1WeaponHandlingTest;
 	friend class FIP1WeaponADSPresentationTest;
 	friend class FIP1WeaponADSFlowTest;
+	friend class FIP1BreathTest;
 	friend class FIP1ADSDepthOfFieldCameraTest;
 	friend class FIP1ADSReferenceTest;
 #endif
@@ -537,7 +574,7 @@ private:
 	void ServerRequestAim(EIP1AimMode RequestedMode, bool bRequireActiveADS, uint32 RequestId, uint32 InterruptionGeneration);
 
 	UFUNCTION(Client, Reliable)
-	void ClientConfirmAim(EIP1AimMode AcceptedMode, uint32 RequestId, uint32 InterruptionGeneration);
+	void ClientConfirmAim(EIP1AimMode AcceptedMode, uint32 RequestId, uint32 InterruptionGeneration, FIP1BreathPhase Phase);
 
 	UFUNCTION(Client, Reliable)
 	void ClientInterruptAim(uint32 InterruptionGeneration);
@@ -581,6 +618,26 @@ private:
 		double Duration = 0.0;
 	};
 
+	void AdvanceADSSpring(double Now);
+	double SpringTime = 0;
+	double SpringPosition = 0;
+	double SpringVelocity = 0;
+	double SpringFrequency = 0;
+	double SpringDamping = 0.72;
+	float SpringRoll = 0;
+	double RollCarry = 0;
+	double IdleSettleStart = 0;
+	double GripRollStrength = 0;
+	double GripRollCarry = 0;
+	double GripRoll = 0;
+	double PullbackDistance = 0;
+	double PullbackCarry = 0;
+	double IdlePullback = 0;
+	float SpringPitch = 0;
+	float SpringDistance = 0;
+	float ADSRoll = 0;
+	float ADSPitch = 0;
+	float FollowThroughOffset = 0;
 	FPresentationBlend ADSBlend;
 	FPresentationBlend SteadyAimBlend;
 	float SteadyAimAlpha = 0.0f;

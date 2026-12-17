@@ -514,7 +514,7 @@ void UIP1WeaponComponent::UpdateHandlingTargets()
 		? SwayTargetScale(Handling,
 			StanceMultiplier(Stance, Handling.StandingSwayMultiplier, Handling.CrouchingSwayMultiplier, Handling.ProneSwayMultiplier)
 				* MovementMultiplier(Stance, MovementSettings, Speed, Handling.WalkingSwayMultiplier, Handling.RunningSwayMultiplier),
-			AimMode == EIP1AimMode::SteadyAim)
+			false)
 		: 0.0;
 	const double Now = World->GetTimeSeconds();
 	if (!bHandlingInitialized)
@@ -581,7 +581,7 @@ FRotator UIP1WeaponComponent::SampleHandlingSway() const
 	// Clients predict the envelope, but share the server clock for phase. Authority samples on receipt.
 	const AGameStateBase* GameState = World->GetGameState();
 	const double PhaseTime = GetOwner()->HasAuthority() || !GameState ? Now : GameState->GetServerWorldTimeSeconds();
-	return IP1WeaponHandling::SampleSway(Handling, Scale, PhaseTime);
+	return IP1WeaponHandling::SampleSway(Handling, Scale * BreathSway(GetBreathPhase(), PhaseTime), PhaseTime);
 }
 
 FRotator UIP1WeaponComponent::GetCurrentSwayOffset() const
@@ -598,6 +598,7 @@ void UIP1WeaponComponent::ServerFire_Implementation(FVector_NetQuantize ClientVi
 
 bool UIP1WeaponComponent::TryServerShot(FVector ClientViewLocation, FVector ClientShotDirection, FVector& FinalDirection)
 {
+	UpdateBreath();
 	if (!CanAttemptServerShot())
 	{
 		return false;
@@ -667,6 +668,17 @@ bool UIP1WeaponComponent::TryServerShot(FVector ClientViewLocation, FVector Clie
 			// ADS layer, retaining the evaluated pose, sway and pre-existing muzzle fallback.
 			const FVector MuzzleInLayer = ADSLayer->GetComponentTransform().InverseTransformPosition(SocketLocation);
 			SocketLocation = ADSLayer->GetAttachParent()->GetComponentTransform().TransformPosition(MuzzleInLayer);
+		}
+		// Remove cosmetic breathing from the listen host's shared rig as well.
+		const USceneComponent* SwayLayer = OwnerCharacter->FirstPersonSwayPivot;
+		if (IsLocalAimOwner() && IsValid(SwayLayer) && IsValid(SwayLayer->GetAttachParent()) &&
+			IsValid(Arms) && GetAttachParent() == Arms && Arms->GetAttachParent() == ADSLayer)
+		{
+			const FVector LocalMuzzle = SwayLayer->GetComponentTransform().InverseTransformPosition(SocketLocation);
+			FTransform GameplayLayer = SwayLayer->GetRelativeTransform();
+			GameplayLayer.SetRotation(GameplayLayer.GetRotation() * OwnerCharacter->SmoothedBreathTransform.GetRotation().Inverse());
+			GameplayLayer.SetTranslation(GameplayLayer.GetTranslation() - OwnerCharacter->SmoothedBreathTransform.GetTranslation());
+			SocketLocation = (GameplayLayer * SwayLayer->GetAttachParent()->GetComponentTransform()).TransformPosition(LocalMuzzle);
 		}
 		if (!SocketLocation.ContainsNaN())
 		{
@@ -1014,8 +1026,10 @@ void UIP1WeaponComponent::StartSteadyAim()
 		return;
 	}
 
+	// Resolve elapsed recovery before consuming this fresh press, independent of timer order.
+	UpdateBreath();
 	bSteadyAimInputHeld = true;
-	if (LocalAimMode == EIP1AimMode::ADS && CanAim(true))
+	if (LocalAimMode == EIP1AimMode::ADS && CanAim(true) && IsSteadyAimAvailable())
 	{
 		RequestAim(EIP1AimMode::SteadyAim);
 	}
@@ -1097,6 +1111,12 @@ void UIP1WeaponComponent::RequestAim(EIP1AimMode RequestedMode, bool bRequireAct
 	if (!GetOwner()->HasAuthority())
 	{
 		ServerRequestAim(RequestedMode, bRequireActiveADS, ++LatestAimRequest, AimInterruptionGeneration);
+		if (RequestedMode == EIP1AimMode::SteadyAim || GetBreathState() == EIP1BreathState::Holding)
+		{
+			PredictedBreath = GetBreathPhase();
+			bPredictingBreath = true;
+			TransitionBreath(PredictedBreath, RequestedMode == EIP1AimMode::SteadyAim);
+		}
 		SetLocalAimMode(RequestedMode);
 	}
 	else
@@ -1107,6 +1127,8 @@ void UIP1WeaponComponent::RequestAim(EIP1AimMode RequestedMode, bool bRequireAct
 
 void UIP1WeaponComponent::ServerRequestAim_Implementation(EIP1AimMode RequestedMode, bool bRequireActiveADS, uint32 RequestId, uint32 InterruptionGeneration)
 {
+	UpdateBreath();
+	LatestServerBreathRequest = RequestId;
 	if (InterruptionGeneration == AimInterruptionGeneration)
 	{
 		if (RequestedMode == EIP1AimMode::None)
@@ -1125,7 +1147,10 @@ void UIP1WeaponComponent::ServerRequestAim_Implementation(EIP1AimMode RequestedM
 			// Releasing steady aim must never recreate an ADS press the server rejected.
 			if ((!bRequireActiveADS && RequestedMode == EIP1AimMode::ADS) || AuthoritativeAimMode != EIP1AimMode::None)
 			{
-				SetAuthoritativeAimMode(RequestedMode);
+				if (RequestedMode != EIP1AimMode::SteadyAim || AuthoritativeAimMode == EIP1AimMode::SteadyAim || IsSteadyAimAvailable())
+				{
+					SetAuthoritativeAimMode(RequestedMode);
+				}
 			}
 		}
 	}
@@ -1133,15 +1158,26 @@ void UIP1WeaponComponent::ServerRequestAim_Implementation(EIP1AimMode RequestedM
 	if (!IsLocalAimOwner())
 	{
 		// A rejected request still needs a reply when replication has no property change to send.
-		ClientConfirmAim(AuthoritativeAimMode, RequestId, AimInterruptionGeneration);
+		ClientConfirmAim(AuthoritativeAimMode, RequestId, AimInterruptionGeneration, BreathPhase);
 	}
 }
 
-void UIP1WeaponComponent::ClientConfirmAim_Implementation(EIP1AimMode AcceptedMode, uint32 RequestId, uint32 InterruptionGeneration)
+void UIP1WeaponComponent::ClientConfirmAim_Implementation(EIP1AimMode AcceptedMode, uint32 RequestId, uint32 InterruptionGeneration, FIP1BreathPhase Phase)
 {
-	if (IsLocalAimOwner() && RequestId == LatestAimRequest)
+	if (IsLocalAimOwner() && RequestId == LatestAimRequest && static_cast<int32>(InterruptionGeneration - AimInterruptionGeneration) >= 0)
 	{
 		const bool bCurrentGeneration = InterruptionGeneration == AimInterruptionGeneration;
+		if (bCurrentGeneration)
+		{
+			const EIP1BreathState PreviousBreathState = GetBreathState();
+			if (PreviousBreathState == EIP1BreathState::Holding && Phase.State == EIP1BreathState::Recovering)
+				PlayFullHoldExhaleOnce(Phase.Start);
+			BreathPhase = Phase;
+			bPredictingBreath = false;
+			OnRep_BreathPhase();
+			if (AcceptedMode == EIP1AimMode::SteadyAim && BreathTime() >= Phase.End)
+				AcceptedMode = EIP1AimMode::ADS;
+		}
 		AimInterruptionGeneration = InterruptionGeneration;
 		if (bCurrentGeneration && AcceptedMode != EIP1AimMode::None && !CanAim(false))
 		{
@@ -1154,7 +1190,10 @@ void UIP1WeaponComponent::ClientConfirmAim_Implementation(EIP1AimMode AcceptedMo
 
 void UIP1WeaponComponent::ClientInterruptAim_Implementation(uint32 InterruptionGeneration)
 {
+	if (static_cast<int32>(InterruptionGeneration - AimInterruptionGeneration) < 0) return;
 	AimInterruptionGeneration = InterruptionGeneration;
+	PredictedBreath = GetBreathPhase(); bPredictingBreath = true;
+	TransitionBreath(PredictedBreath, false);
 	SetLocalAimMode(EIP1AimMode::None);
 }
 
@@ -1165,6 +1204,13 @@ void UIP1WeaponComponent::SetAuthoritativeAimMode(EIP1AimMode NewMode)
 		return;
 	}
 
+	if (NewMode == EIP1AimMode::SteadyAim || BreathPhase.State == EIP1BreathState::Holding)
+	{
+		TransitionBreath(BreathPhase, NewMode == EIP1AimMode::SteadyAim);
+		if (BreathPhase.State == EIP1BreathState::Recovering)
+			if (AIP1Character* Pawn = Cast<AIP1Character>(GetOwner())) Pawn->BreathRecoveryDeadline = BreathPhase.End;
+		OnRep_BreathPhase();
+	}
 	AuthoritativeAimMode = NewMode;
 	UpdateHandlingTargets();
 	GetOwner()->ForceNetUpdate();
@@ -1209,7 +1255,7 @@ void UIP1WeaponComponent::RefreshAimBlueprintProperties(EIP1AimMode Mode)
 {
 	bIsAiming = Mode != EIP1AimMode::None;
 	bIsSteadyAiming = Mode == EIP1AimMode::SteadyAim;
-	bCanSteadyAim = bIsAiming;
+	bCanSteadyAim = bIsAiming && IsSteadyAimAvailable();
 }
 
 void UIP1WeaponComponent::ResetAimInput()
@@ -1323,6 +1369,7 @@ void UIP1WeaponComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(UIP1WeaponComponent, CycleEndServerTime);
 	DOREPLIFETIME(UIP1WeaponComponent, bIsReloading);
 	DOREPLIFETIME(UIP1WeaponComponent, AuthoritativeAimMode);
+	DOREPLIFETIME(UIP1WeaponComponent, BreathPhase);
 }
 
 void UIP1WeaponComponent::SetServerAmmo(int32 NewAmmo, int32 NewReserveAmmo)
@@ -1502,7 +1549,7 @@ bool UIP1WeaponComponent::TryGetADSAlignmentTransform(FTransform& OutCorrection)
 	const FTransform SightAtHipInFrame = SightInWeapon * GetRelativeTransform() * GripInArms * Arms->GetRelativeTransform();
 	const FTransform TargetInCamera = IP1ADSAlignment::MakeDesiredSightInCamera(Settings);
 	// CalcCamera applies matching sway to the view and the pivot. Solve in the unswayed rig.
-	const FTransform NeutralFrameInCamera(Frame->GetRelativeLocation());
+	const FTransform NeutralFrameInCamera(Frame->GetRelativeLocation() - OwnerCharacter->SmoothedBreathTransform.GetTranslation());
 	return IP1ADSAlignment::TrySolve(SightAtHipInFrame * NeutralFrameInCamera,
 		TargetInCamera, NeutralFrameInCamera, OutCorrection);
 }
@@ -1582,10 +1629,85 @@ float UIP1WeaponComponent::FPresentationBlend::Sample(double Now) const
 	return FMath::Lerp(Start, Target, Progress);
 }
 
+void UIP1WeaponComponent::AdvanceADSSpring(double Now)
+{
+	const double Dt = FMath::Max(0.0, Now - SpringTime);
+	SpringTime = Now;
+	if (SpringFrequency <= 0.0)
+	{
+		SpringPosition = ADSBlend.Target;
+		SpringVelocity = 0.0;
+	}
+	else if (Dt > 0.0)
+	{
+		// Exact underdamped solution for a constant target between input changes.
+		const double Decay = SpringDamping * SpringFrequency;
+		const double Rate = SpringFrequency * FMath::Sqrt(1.0 - SpringDamping * SpringDamping);
+		const double Envelope = FMath::Exp(-Decay * Dt);
+		const double Cosine = FMath::Cos(Rate * Dt);
+		const double Sine = FMath::Sin(Rate * Dt) / Rate;
+		const double Error = SpringPosition - ADSBlend.Target;
+		SpringPosition = ADSBlend.Target + Envelope * (Error * Cosine + (SpringVelocity + Decay * Error) * Sine);
+		SpringVelocity = Envelope * (SpringVelocity * Cosine -
+			(Decay * SpringVelocity + SpringFrequency * SpringFrequency * Error) * Sine);
+		if (FMath::Abs(SpringPosition - ADSBlend.Target) < 0.0002 && FMath::Abs(SpringVelocity) < 0.003)
+		{
+			SpringPosition = ADSBlend.Target;
+			SpringVelocity = 0.0;
+			SpringFrequency = 0.0;
+		}
+	}
+
+	const double Motion = FMath::Clamp(SpringVelocity / 8.0, -1.0, 1.0);
+	// Fade any bank carried through a reversal without driving a new bank on exit.
+	RollCarry = SpringFrequency > 0.0 ? RollCarry * FMath::Exp(-2.0 * SpringFrequency * Dt) : 0.0;
+	ADSRoll = SpringRoll * Motion + RollCarry;
+
+	// Use spring time so inertia and aim-out duration scale both the grip oscillation and the inward pull.
+	GripRoll = IdlePullback = 0.0;
+	if (SpringFrequency > 0.0 && (GripRollStrength != 0.0 || GripRollCarry != 0.0 ||
+		PullbackDistance != 0.0 || PullbackCarry != 0.0))
+	{
+		const double Phase = (Now - IdleSettleStart) * SpringFrequency / 4.0;
+		const double Carry = FMath::Exp(-8.0 * Phase);
+		GripRoll = GripRollCarry * Carry;
+		// Peak near the first idle overshoot, then ease forward without a second kick.
+		const double PullWeight = FMath::SmoothStep(0.35, 1.05, Phase) * (1.0 - FMath::SmoothStep(1.05, 1.85, Phase));
+		IdlePullback = PullbackCarry * Carry + PullbackDistance * PullWeight;
+		// Start late in the descent. Ease both ends to avoid a kick at onset or rest.
+		const double T = Phase - 0.6;
+		if (T > 0.0 && T < 1.8)
+		{
+			const double Weight = FMath::SmoothStep(0.0, 0.22, T) * (1.0 - FMath::SmoothStep(1.35, 1.8, T));
+			GripRoll -= GripRollStrength * Weight * FMath::Exp(-2.35 * (T - 0.22)) * FMath::Sin(5.2 * T);
+		}
+	}
+	ADSPitch = -SpringPitch * Motion;
+	FollowThroughOffset = -SpringDistance * Motion - IdlePullback;
+}
+
 void UIP1WeaponComponent::RetargetADSPresentation(EIP1AimMode Mode, double Now)
 {
 	const FIP1WeaponADSSettings Settings = GetADSSettings();
 	const bool bAiming = Mode != EIP1AimMode::None;
+	if (ADSBlend.Target != (bAiming ? 1.f : 0.f))
+	{
+		AdvanceADSSpring(Now);
+		IdleSettleStart = Now;
+		GripRollCarry = GripRoll;
+		PullbackCarry = IdlePullback;
+		const double LoweringAmount = bAiming ? 0.0 : FMath::Clamp(SpringPosition, 0.0, 1.0);
+		GripRollStrength = LoweringAmount * SafeADSValue(Settings.IdleSettleRoll, 0.f, 15.f, 6.f);
+		PullbackDistance = LoweringAmount * SafeADSValue(Settings.IdleSettlePullback, 0.f, 3.f, 1.25f);
+		const double Duration = bAiming ? Settings.AimInDuration : Settings.AimOutDuration;
+		const double Inertia = SafeADSValue(Settings.ADSInertia, 0.5f, 2.f, 1.15f);
+		SpringFrequency = Duration > 0.0 ? 4.0 / (FMath::Max(Duration, 0.05) * Inertia) : 0.0;
+		SpringDamping = SafeADSValue(Settings.ADSSpringDampingRatio, 0.5f, 0.95f, 0.72f);
+		SpringRoll = bAiming ? SafeADSValue(Settings.FollowThroughRoll, 0.f, 35.f, 18.f) : 0.f;
+		RollCarry = ADSRoll - SpringRoll * FMath::Clamp(SpringVelocity / 8.0, -1.0, 1.0);
+		SpringPitch = SafeADSValue(Settings.FollowThroughPitch, 0.f, 5.f, 1.2f);
+		SpringDistance = SafeADSValue(Settings.FollowThroughDistance, 0.f, 3.f, 0.8f);
+	}
 	ADSBlend.Retarget(bAiming ? 1.0f : 0.0f, Now, bAiming ? Settings.AimInDuration : Settings.AimOutDuration);
 
 	const float Speed = FMath::IsFinite(ZoomInterSpeed) && ZoomInterSpeed > 0.0f
@@ -1596,6 +1718,7 @@ void UIP1WeaponComponent::RetargetADSPresentation(EIP1AimMode Mode, double Now)
 
 void UIP1WeaponComponent::AdvanceADSPresentation(double Now)
 {
+	AdvanceADSSpring(Now);
 	ADSAlpha = ADSBlend.Sample(Now);
 	SteadyAimAlpha = SteadyAimBlend.Sample(Now);
 }
@@ -1656,6 +1779,11 @@ void UIP1WeaponComponent::UpdateADSDepthOfField(UCameraComponent* Camera)
 
 void UIP1WeaponComponent::ResetADSPresentation()
 {
+	SpringPosition = SpringVelocity = SpringFrequency = SpringTime = 0.0;
+	RollCarry = 0.0;
+	IdleSettleStart = GripRollStrength = GripRollCarry = GripRoll = 0.0;
+	PullbackDistance = PullbackCarry = IdlePullback = 0.0;
+	ADSRoll = ADSPitch = FollowThroughOffset = 0.f;
 	ADSBlend = {};
 	SteadyAimBlend = {};
 	ADSAlpha = 0.0f;
@@ -1676,9 +1804,9 @@ void UIP1WeaponComponent::RefreshAimUpdateTimer()
 	const bool bCheckingServerAim = GetOwner() && GetOwner()->HasAuthority() && AuthoritativeAimMode != EIP1AimMode::None;
 	const bool bCheckingLocalAim = IsLocalAimOwner() && LocalAimMode != EIP1AimMode::None;
 	const bool bBlending = HasLocalADSPresentation() &&
-		(ADSAlpha != ADSBlend.Target || SteadyAimAlpha != SteadyAimBlend.Target);
+		(ADSAlpha != ADSBlend.Target || SteadyAimAlpha != SteadyAimBlend.Target || SpringFrequency > 0.0);
 	FTimerManager& Timers = World->GetTimerManager();
-	if (bCheckingServerAim || bCheckingLocalAim || bBlending)
+	if (bCheckingServerAim || bCheckingLocalAim || bBlending || GetBreathState() != EIP1BreathState::Ready)
 	{
 		if (!Timers.TimerExists(AimUpdateTimer))
 		{
@@ -1696,6 +1824,7 @@ void UIP1WeaponComponent::RefreshAimUpdateTimer()
 
 void UIP1WeaponComponent::UpdateAiming()
 {
+	UpdateBreath();
 	const UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -1904,7 +2033,12 @@ void UIP1WeaponComponent::ApplyShotRecoil()
 	const double Pitch = RecoilValue(Recoil.PitchPerShot, 0.0, 45.0, Defaults.PitchPerShot);
 	const double MaxAim = RecoilValue(Recoil.MaxAimOffset, 0.0, 45.0, Defaults.MaxAimOffset);
 	const FVector2D Target = (AimRecoilOffset + FVector2D(Yaw, Pitch) * Scale).GetClampedToMaxSize(MaxAim);
-	AimRecoilOffset += ApplyAimRecoilDelta(*Controller, Target - AimRecoilOffset);
+	const FVector2D AppliedKick = ApplyAimRecoilDelta(*Controller, Target - AimRecoilOffset);
+	const double RetainedFraction = RecoilValue(Recoil.RetainedCameraKickFraction, 0.0, 1.0,
+		Defaults.RetainedCameraKickFraction);
+	// Only the recoverable portion is tracked. The retained portion remains in
+	// control rotation, so the camera and next authoritative shot share the offset.
+	AimRecoilOffset += AppliedKick * (1.0 - RetainedFraction);
 	AimRecoveryStartTime = Now + RecoilValue(Recoil.AimRecoveryDelay, 0.0, 5.0, Defaults.AimRecoveryDelay);
 
 	if (const UCameraComponent* Camera = GetLocalAimCamera(); Camera && IsAttachedTo(Camera))
@@ -2073,4 +2207,178 @@ FBoxSphereBounds UIP1WeaponComponent::CalcBounds(const FTransform& LocalToWorld)
 	}
 	const FMatrix WorldRecoil = LocalToWorld.ToInverseMatrixWithScale() * GetVisualRecoilTransform().ToMatrixNoScale() * LocalToWorld.ToMatrixWithScale();
 	return BaseBounds + BaseBounds.TransformBy(WorldRecoil);
+}
+
+FIP1BreathSettings UIP1WeaponComponent::GetBreathSettings() const
+{
+	FIP1BreathSettings S = BreathSettings;
+	auto Safe = [](float V, float Default, float Min, float Max) { return FMath::IsFinite(V) ? FMath::Clamp(V, Min, Max) : Default; };
+	S.HoldDuration = Safe(S.HoldDuration, 10, 0.1f, 60);
+	S.SettleDuration = Safe(S.SettleDuration, 0.4f, 0.01f, S.HoldDuration);
+	S.RecoveryDuration = Safe(S.RecoveryDuration, 3, 0.1f, 30);
+	S.HoldSwayMultiplier = Safe(S.HoldSwayMultiplier, 0.0575f, 0, 1);
+	S.RecoverySwayMultiplier = Safe(S.RecoverySwayMultiplier, 2, 1, 5);
+	auto Vector = [](FVector V) { return V.ContainsNaN() ? FVector::ZeroVector : V.GetClampedToMaxSize(5); };
+	auto Rotation = [](FRotator V) { return V.ContainsNaN() ? FRotator::ZeroRotator : FRotator(FMath::Clamp(V.Pitch, -5.0, 5.0), FMath::Clamp(V.Yaw, -5.0, 5.0), FMath::Clamp(V.Roll, -5.0, 5.0)); };
+	S.InhaleTranslation = Vector(S.InhaleTranslation); S.ExhaleTranslation = Vector(S.ExhaleTranslation);
+	S.InhaleRotation = Rotation(S.InhaleRotation); S.ExhaleRotation = Rotation(S.ExhaleRotation);
+	return S;
+}
+
+double UIP1WeaponComponent::BreathTime() const
+{
+	const UWorld* World = GetWorld();
+	if (!World) return 0;
+	const AGameStateBase* GS = World->GetGameState();
+	return GetOwner() && !GetOwner()->HasAuthority() && GS ? GS->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
+}
+
+const FIP1BreathPhase& UIP1WeaponComponent::GetBreathPhase() const
+{
+	return bPredictingBreath && IsLocalAimOwner() && !GetOwner()->HasAuthority() ? PredictedBreath : BreathPhase;
+}
+EIP1BreathState UIP1WeaponComponent::GetBreathState() const { return GetBreathPhase().State; }
+float UIP1WeaponComponent::GetRemainingHoldTime() const { return GetBreathState() == EIP1BreathState::Holding ? FMath::Max(0.0, GetBreathPhase().End - BreathTime()) : 0; }
+float UIP1WeaponComponent::GetRemainingRecoveryTime() const { return GetBreathState() == EIP1BreathState::Recovering ? FMath::Max(0.0, GetBreathPhase().End - BreathTime()) : 0; }
+float UIP1WeaponComponent::GetBreathProgress() const
+{
+	const auto& P = GetBreathPhase();
+	return P.State == EIP1BreathState::Ready ? 0 : FMath::Clamp((BreathTime() - P.Start) / FMath::Max(0.01, P.End - P.Start), 0.0, 1.0);
+}
+bool UIP1WeaponComponent::IsSteadyAimAvailable() const
+{
+	const AIP1Character* Pawn = Cast<AIP1Character>(GetOwner());
+	return GetBreathState() == EIP1BreathState::Ready && Pawn &&
+		(!Pawn->HasAuthority() || BreathTime() >= Pawn->BreathRecoveryDeadline) && CanAim(false);
+}
+
+static float BreathSmooth(double T)
+{
+	const float X = FMath::Clamp(T, 0.0, 1.0);
+	return X * X * (3 - 2 * X);
+}
+float UIP1WeaponComponent::BreathPose(const FIP1BreathPhase& P, double Now) const
+{
+	if (P.State != EIP1BreathState::Holding) return 0;
+	const float T = FMath::Clamp((Now - P.Start) / GetBreathSettings().SettleDuration, 0.0, 1.0);
+	return FMath::Sin(PI * T) + 0.08f * BreathSmooth(T);
+}
+float UIP1WeaponComponent::BreathSway(const FIP1BreathPhase& P, double Now) const
+{
+	const auto S = GetBreathSettings();
+	if (P.State == EIP1BreathState::Holding)
+		return FMath::Lerp(P.InitialSway, S.HoldSwayMultiplier, BreathSmooth((Now - P.Start) / S.SettleDuration));
+	if (P.State == EIP1BreathState::Recovering)
+	{
+		const double T = FMath::Clamp((Now - P.Start) / FMath::Max(0.01, P.End - P.Start), 0.0, 1.0);
+		return FMath::Lerp(P.InitialSway, 1.0f, BreathSmooth(T * 5)) +
+			(S.RecoverySwayMultiplier - 1) * P.Intensity * FMath::Square(FMath::Sin(PI * T));
+	}
+	// Early release has a nonblocking return to ordinary sway. Its deadline is
+	// presentation/handling only; Ready remains immediately eligible for a new hold.
+	return P.End > P.Start ? FMath::Lerp(P.InitialSway, 1.0f,
+		BreathSmooth((Now - P.Start) / (P.End - P.Start))) : 1.0f;
+}
+void UIP1WeaponComponent::TransitionBreath(FIP1BreathPhase& P, bool bHolding)
+{
+	const double Now = BreathTime();
+	const auto S = GetBreathSettings();
+	if (bHolding && P.State == EIP1BreathState::Ready)
+	{
+		const float CurrentSway = BreathSway(P, Now);
+		CosmeticHoldStart = Now;
+		if (&P == &(GetOwner()->HasAuthority() ? BreathPhase : PredictedBreath) && IsLocalAimOwner())
+			CastChecked<AIP1Character>(GetOwner())->PlaySteadyAimInhale();
+		P = {}; P.State = EIP1BreathState::Holding; P.Start = Now; P.End = Now + S.HoldDuration;
+		P.InitialSway = CurrentSway;
+	}
+	else if (!bHolding && P.State == EIP1BreathState::Holding)
+	{
+		if (Now < P.End)
+		{
+			const float CurrentSway = BreathSway(P, Now);
+			P = {}; P.Start = Now; P.End = Now + S.SettleDuration; P.InitialSway = CurrentSway;
+			return;
+		}
+		const double End = P.End;
+		if (&P == &(GetOwner()->HasAuthority() ? BreathPhase : PredictedBreath) && IsLocalAimOwner())
+			PlayFullHoldExhaleOnce(End);
+		P.Intensity = FMath::Clamp((End - P.Start) / FMath::Max(0.01, P.End - P.Start), 0.0, 1.0);
+		P.InitialSway = BreathSway(P, End); P.InitialPose = 0;
+		P.State = EIP1BreathState::Recovering; P.Start = End; P.End = End + S.RecoveryDuration;
+	}
+}
+void UIP1WeaponComponent::PlayFullHoldExhaleOnce(double HoldEnd)
+{
+	if (IsLocalAimOwner() && HoldEnd > LastAudibleExhaleHoldEnd)
+	{
+		LastAudibleExhaleHoldEnd = HoldEnd;
+		CastChecked<AIP1Character>(GetOwner())->PlaySteadyAimExhale();
+	}
+}
+void UIP1WeaponComponent::OnRep_BreathPhase()
+{
+	// Aim confirmations reconcile prediction; property replication must not override a newer input.
+	OnBreathChanged.Broadcast(GetBreathState());
+	RefreshAimBlueprintProperties(GetPresentationAimMode());
+	RefreshAimUpdateTimer();
+}
+void UIP1WeaponComponent::UpdateBreath()
+{
+	if (!GetOwner()) return;
+	if (const AIP1Character* Pawn = Cast<AIP1Character>(GetOwner()); Pawn && !Pawn->CanPerformGameplayActions())
+	{
+		if (GetOwner()->HasAuthority())
+		{
+			if (BreathPhase.State == EIP1BreathState::Holding) SetAuthoritativeAimMode(EIP1AimMode::None);
+			if (BreathPhase.State != EIP1BreathState::Ready) { BreathPhase = {}; OnRep_BreathPhase(); GetOwner()->ForceNetUpdate(); }
+		}
+		PredictedBreath = {}; bPredictingBreath = false;
+		return;
+	}
+	const double Now = BreathTime();
+	if (GetOwner()->HasAuthority())
+	{
+		if (BreathPhase.State == EIP1BreathState::Holding && Now >= BreathPhase.End)
+		{
+			SetAuthoritativeAimMode(CanAim(false) ? EIP1AimMode::ADS : EIP1AimMode::None);
+			if (!IsLocalAimOwner()) ClientConfirmAim(AuthoritativeAimMode, LatestServerBreathRequest, AimInterruptionGeneration, BreathPhase);
+		}
+		if (BreathPhase.State == EIP1BreathState::Recovering && Now >= BreathPhase.End)
+		{
+			BreathPhase = {}; OnRep_BreathPhase(); GetOwner()->ForceNetUpdate();
+		}
+	}
+	else if (IsLocalAimOwner())
+	{
+		if (GetBreathState() == EIP1BreathState::Holding && Now >= GetBreathPhase().End)
+		{
+			PredictedBreath = GetBreathPhase(); bPredictingBreath = true;
+			TransitionBreath(PredictedBreath, false);
+			SetLocalAimMode(CanAim(false) ? EIP1AimMode::ADS : EIP1AimMode::None);
+		}
+		if (GetBreathState() == EIP1BreathState::Recovering && Now >= GetBreathPhase().End)
+		{
+			PredictedBreath = {}; bPredictingBreath = true;
+			OnBreathChanged.Broadcast(EIP1BreathState::Ready);
+		}
+	}
+}
+FTransform UIP1WeaponComponent::GetBreathTransform() const
+{
+	if (!IsLocalAimOwner() || !CanAim(false)) return FTransform::Identity;
+	const auto S = GetBreathSettings(); const auto& P = GetBreathPhase(); const double Now = BreathTime();
+	FIP1BreathPhase VisualPhase = P;
+	if (P.State == EIP1BreathState::Holding && CosmeticHoldStart >= 0) VisualPhase.Start = CosmeticHoldStart;
+	// Holding must preserve the iron-sight eye line. The old additive inhale
+	// translated/tilted the rifle away from the fixed camera and occluded the post.
+	float Inhale = 0, Exhale = 0;
+	if (P.State == EIP1BreathState::Recovering)
+	{
+		const double T = FMath::Clamp((Now - P.Start) / FMath::Max(0.01, P.End - P.Start), 0.0, 1.0);
+		Inhale = P.InitialPose * (1 - BreathSmooth(T * 5));
+		Exhale = P.Intensity * FMath::Square(FMath::Sin(PI * T));
+	}
+	return FTransform((S.InhaleRotation * Inhale + S.ExhaleRotation * Exhale).Quaternion(),
+		S.InhaleTranslation * Inhale + S.ExhaleTranslation * Exhale);
 }

@@ -63,7 +63,7 @@ struct IP1_API FIP1ProceduralAnimationSettings
 	FRotator CrouchDipRotation = FRotator(3, -8, 0);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Crouch")
-	FRotator StandDipRotation = FRotator(8, -1.5, 0);
+	FRotator StandDipRotation = FRotator(3.5, -1.5, 0); 
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Crouch", meta = (ClampMin = "0.05", ClampMax = "2", Units = "s"))
 	float CrouchDipDuration = .54f;

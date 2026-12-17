@@ -1,6 +1,6 @@
 # ADS Transitions and Camera Integration
 
-`UIP1WeaponComponent` owns the local transition values and first-person camera FOV. It samples both blends at the current game time when predicted aim or a server correction changes the local mode. The existing aim timer advances both values and applies them together at up to 60 updates per second. `AIP1Character` still writes the ADS pivot using `ADSAlpha` and the Step 02 sight correction. At alpha 0 the pivot is identity. At alpha 1 the full evaluated-sight correction is applied when the sight reference is valid. A missing reference leaves the pivot at identity while FOV still follows aim.
+`UIP1WeaponComponent` owns the local transition values and first-person camera FOV. It samples both blends at the current game time when predicted aim or a server correction changes the local mode. The aim timer and local camera path advance presentation. The camera uses `ADSAlpha`, while the arms and rifle follow the spring toward the Step 02 sight correction. See [[Step 04 Extension - Procedural ADS Follow-Through]] for the current pose behavior and tuning.
 
 The weapon continues to check gameplay eligibility while a local or authoritative aim mode is active. Once aim is inactive and both local blends are complete, the idle timer stops. Only the equipped first-person weapon of a local player applies FOV or advances the presentation blends. A listen-server host uses its accepted local mode. An owning client predicts and then retargets from the server response. Dedicated servers and simulated proxies have no local FOV transition.
 
@@ -15,7 +15,7 @@ ADS and steady aim both drive `ADSAlpha` toward 1. `SteadyAimAlpha` advances tow
 
 | Setting | Effect |
 | --- | --- |
-| `AimInDuration`, `AimOutDuration` | Full 0–1 and 1–0 traversal times for the pose and base zoom. Defaults remain 0.25 s and 0.20 s. Zero applies the target pose and base zoom immediately. |
+| `AimInDuration`, `AimOutDuration` | Full 0–1 and 1–0 traversal times for the pose and base zoom. Both default to 0.25 s. ADS Inertia scales the weapon spring timing independently of zoom. Zero applies the target pose and base zoom immediately. |
 | `DefaultFOV`, `ADSZoomedFOV`, `SAZoomedFOV` | Existing Blueprint properties and overrides define the three endpoints. Finite values use the existing bounds of 1–170° and descending order from hip to ADS to steady aim. Non-finite values fall back to 90°, 80°, and 40° before clamping. |
 | `ZoomInterSpeed` | The existing Blueprint property now controls the steady-aim zoom blend in both directions. A full traversal takes `3 / ZoomInterSpeed` seconds, or 0.25 s at the default 12. The conversion uses three time constants of the previous FOV rate as a timing reference. Positive values below 0.01 use 0.01. Non-positive or non-finite values use 12. |
 

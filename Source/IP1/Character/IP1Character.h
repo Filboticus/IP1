@@ -11,6 +11,8 @@
 class AIP1PlayerState;
 class UInputAction;
 class UCameraComponent;
+class USoundBase;
+class UAudioComponent;
 class USceneComponent;
 class UIP1CharacterMovementComponent;
 class UIP1HealthComponent;
@@ -62,6 +64,17 @@ public:
 	UIP1WeaponComponent* WeaponComponent;
 
 	UIP1WeaponComponent* GetAimWeapon() const;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Breath")
+	TObjectPtr<USoundBase> SteadyAimInhaleSound;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Breath")
+	TObjectPtr<USoundBase> SteadyAimExhaleSound;
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> ActiveSteadyAimInhale;
+	void PlaySteadyAimInhale();
+	void PlaySteadyAimExhale();
+	// Authority-only recovery lock survives weapon replacement within this pawn.
+	double BreathRecoveryDeadline = 0;
+	FTransform SmoothedBreathTransform = FTransform::Identity;
 	
 	/*
 	 ***** Death State *****

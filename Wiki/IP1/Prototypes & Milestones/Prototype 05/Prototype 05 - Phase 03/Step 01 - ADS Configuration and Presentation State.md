@@ -15,7 +15,7 @@ Use `GetADSSettings()` for validated settings and `GetADSAlpha()` for the local 
 | Sight Location Offset | (0, 0, 0) cm | ±50 cm per axis, added to the target sight origin in camera-local axes (+X forward, +Y right, +Z up) |
 | Sight Rotation Offset | (0, 0, 0) degrees | ±180° per axis, orienting the target sight frame relative to the camera |
 | Aim In Duration | 0.25 s | 0–5 s for a full hip-to-ADS blend |
-| Aim Out Duration | 0.20 s | 0–5 s for a full ADS-to-hip blend |
+| Aim Out Duration | 0.25 s | 0–5 s for a full ADS-to-hip blend |
 | ADS Look Sensitivity Multiplier | 1.0 | 0.05–4.0 relative to hip-fire sensitivity |
 | Steady Aim Look Sensitivity Multiplier | 1.0 | 0.05–4.0 relative to hip-fire sensitivity |
 

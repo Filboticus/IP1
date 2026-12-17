@@ -49,3 +49,7 @@ Reopen the project with the rebuilt editor target. The existing ADS sight socket
 1. Compare the same physical mouse displacement at hip, ADS, and steady aim. Repeat at several `t.MaxFPS` caps and try both axes and any local inversion settings.
 2. Rapidly alternate the physical ADS and Shift inputs while standing, crouched, prone, and leaning. Compare the rendered sight picture across repeated steady-aim transitions and confirm the existing ADS movement caps.
 3. Compare recoil kick and recovery with two sensitivity settings, then reload, become downed, and redeploy while aiming. Repeat with a remote client under latency and exercise a rejected ADS request.
+
+## Timed steady aim extension
+
+See [[Step 06 Extension - Timed Steady Aim and Breath Recovery]] for timed hold, recovery, tuning and validation. This supersedes the indefinite steady-aim sway behavior described above.
